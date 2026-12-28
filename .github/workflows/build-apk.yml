@@ -49,7 +49,7 @@ jobs:
       - name: Apply custom app icon & permissions
         run: |
           python3 - <<'PY'
-          import os, subprocess
+          import shutil, subprocess
           from pathlib import Path
 
           res = Path("android/app/src/main/res")
@@ -60,13 +60,18 @@ jobs:
               "mipmap-xxhdpi": 144,
               "mipmap-xxxhdpi": 192,
           }
+          converter = shutil.which("convert") or shutil.which("magick")
           for folder, sz in sizes.items():
               d = res / folder
               d.mkdir(parents=True, exist_ok=True)
               for name in ("ic_launcher.png", "ic_launcher_round.png", "ic_launcher_foreground.png"):
-                  subprocess.run(["convert", "icon-512.png", "-resize", f"{sz}x{sz}", str(d / name)], check=False)
+                  dest = d / name
+                  if converter:
+                      subprocess.run([converter, "icon-512.png", "-resize", f"{sz}x{sz}", str(dest)], check=False)
+                  else:
+                      shutil.copyfile("icon-192.png", dest)
 
-          # Ensure AndroidManifest uses dark theme color and allows file/media access smoothly
+          # Ensure AndroidManifest uses INTERNET permission
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           txt = manifest_path.read_text()
           if "android.permission.INTERNET" not in txt:
@@ -77,13 +82,14 @@ jobs:
               )
           manifest_path.write_text(txt)
 
-          # Ensure styles.xml uses dark #0F1216 splash/status bar
+          # Ensure styles.xml uses dark #0F1216 status bar
           values = res / "values" / "styles.xml"
           if values.exists():
               st = values.read_text()
               if "colorPrimaryDark" in st:
                   st = st.replace("#000000", "#0F1216")
               values.write_text(st)
+          print("Custom icon & manifest updated successfully.")
           PY
 
       - name: Sync Capacitor & Build Debug APK
