@@ -1,0 +1,288 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <title>FrameBoxd — Movie, Show &amp; Anime Poster Maker</title>
+  <meta name="theme-color" content="#0F1216" />
+  <meta name="mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
+  <link rel="manifest" href="manifest.json" />
+  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
+  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
+  <link rel="apple-touch-icon" href="icon-192.png" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="brand">
+      <img src="icon.png" alt="FrameBoxd logo" class="brand-logo" />
+      <span>FrameBoxd Poster Maker</span>
+    </div>
+    <div class="topbar-actions">
+      <button id="installAppBtn" class="btn btn-ghost btn-sm hidden">Install App</button>
+      <button id="changeImageTopBtn" class="btn btn-ghost btn-sm hidden">Change Image</button>
+      <button id="downloadTopBtn" class="btn btn-primary btn-sm hidden">Download PNG</button>
+    </div>
+  </header>
+
+  <!-- Step 1: Upload Image -->
+  <main id="uploadStage" class="upload-stage">
+    <div class="upload-card">
+      <div class="eyebrow">
+        <span>●</span> Letterboxd-Inspired Poster Studio
+      </div>
+      <h1>Turn any scene into a cinema poster.</h1>
+      <p class="lead">
+        Upload a still from a movie, TV show, or anime. Tell us its name and we’ll fetch its release year, director, synopsis (from Letterboxd for movies &amp; MyAnimeList for anime), matching title font, and a custom gradient palette.
+      </p>
+
+      <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload movie, show, or anime image">
+        <div class="drop-icon">
+          <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+            <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
+            <polyline points="17 8 12 3 7 8" />
+            <line x1="12" y1="3" x2="12" y2="15" />
+          </svg>
+        </div>
+        <h3>Drop your image here, or click to browse</h3>
+        <span>PNG, JPG, WebP — stills, screenshots, or key art</span>
+        <input id="fileInput" type="file" accept="image/*" hidden />
+      </div>
+
+      <div class="flow-steps">
+        <div class="flow-step">
+          <strong>1. Upload a scene</strong>
+          <span>We automatically extract its dominant color palette for smooth gradients.</span>
+        </div>
+        <div class="flow-step">
+          <strong>2. Enter the title</strong>
+          <span>Paste a name or Letterboxd URL — movies, TV shows &amp; anime supported.</span>
+        </div>
+        <div class="flow-step">
+          <strong>3. Style &amp; export</strong>
+          <span>Auto-matched movie font, gradient toggle, and crisp high-res PNG export.</span>
+        </div>
+      </div>
+    </div>
+  </main>
+
+  <!-- Step 2: Prompt Modal (asks for movie/show/anime name right after upload) -->
+  <div id="promptModal" class="modal-backdrop hidden" role="dialog" aria-modal="true" aria-labelledby="promptTitle">
+    <div class="modal">
+      <div class="modal-thumb-row">
+        <img id="modalThumb" class="modal-thumb" alt="Uploaded scene preview" />
+        <div>
+          <h2 id="promptTitle">What movie, show, or anime is this?</h2>
+          <p class="sub">We’ll fetch the release year, director, synopsis (Letterboxd / MyAnimeList) &amp; matching font.</p>
+        </div>
+      </div>
+
+      <div class="type-pills" id="modalTypePills">
+        <button type="button" class="pill active" data-type="auto">Auto</button>
+        <button type="button" class="pill" data-type="movie">Movie</button>
+        <button type="button" class="pill" data-type="show">Show</button>
+        <button type="button" class="pill" data-type="anime">Anime</button>
+      </div>
+
+      <div class="field">
+        <label for="modalTitleInput">Title or Letterboxd URL</label>
+        <input
+          id="modalTitleInput"
+          type="text"
+          placeholder="e.g. Blade Runner 2049, Spirited Away, Breaking Bad…"
+          autocomplete="off"
+        />
+        <p class="helper-note">
+          Tip: You can also paste a link like <code>https://letterboxd.com/film/parasite-2019/</code>.
+        </p>
+      </div>
+
+      <div class="modal-footer">
+        <button id="modalCancelBtn" type="button" class="btn btn-ghost">Pick another image</button>
+        <button id="modalSubmitBtn" type="button" class="btn btn-primary">
+          <span id="modalSubmitLabel">Create Poster</span>
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Step 3: Live Poster Studio -->
+  <section id="studio" class="studio hidden">
+    <aside class="sidebar">
+      <!-- Lookup / Source -->
+      <div class="section">
+        <div class="section-title">
+          <span>Title Lookup</span>
+          <span id="sourceBadge" class="source-badge">Ready</span>
+        </div>
+
+        <div class="segmented four" id="sidebarTypePills">
+          <button type="button" data-type="auto" class="active">Auto</button>
+          <button type="button" data-type="movie">Movie</button>
+          <button type="button" data-type="show">Show</button>
+          <button type="button" data-type="anime">Anime</button>
+        </div>
+
+        <div class="search-row">
+          <input id="lookupInput" type="text" placeholder="Movie, show, anime or Letterboxd URL" />
+          <button id="lookupBtn" type="button" class="btn btn-primary btn-sm" style="height:38px; padding:0 14px;">Fetch</button>
+        </div>
+
+        <div class="lb-link-row">
+          <a id="letterboxdLink" href="https://letterboxd.com/" target="_blank" rel="noopener noreferrer">Open on Letterboxd ↗</a>
+          <button id="swapImageBtn" type="button" class="btn btn-ghost btn-sm">Replace Image</button>
+        </div>
+      </div>
+
+      <!-- Poster Details -->
+      <div class="section">
+        <div class="section-title"><span>Poster Text</span></div>
+        <div class="field">
+          <label for="titleField">Title</label>
+          <input id="titleField" type="text" placeholder="Movie / Show / Anime Title" />
+        </div>
+        <div class="two-col">
+          <div class="field">
+            <label for="yearField">Year</label>
+            <input id="yearField" type="text" placeholder="2019" maxlength="9" />
+          </div>
+          <div class="field">
+            <label for="directorField">
+              <span id="directorLabelText">Director</span>
+              <select id="directorLabelSelect" style="width:auto; padding:1px 6px; font-size:10px; height:20px; border-radius:5px;">
+                <option value="DIRECTED BY">DIRECTED BY</option>
+                <option value="CREATED BY">CREATED BY</option>
+                <option value="STUDIO">STUDIO</option>
+              </select>
+            </label>
+            <input id="directorField" type="text" placeholder="Director name" />
+          </div>
+        </div>
+        <div class="field" style="margin-bottom:0;">
+          <label for="descField">Overview / Description</label>
+          <textarea id="descField" rows="4" placeholder="Complete-sentence overview (Letterboxd for movies, MyAnimeList for anime, Wikipedia/Google-style summary)."></textarea>
+        </div>
+      </div>
+
+      <!-- Typography / Movie Font Match -->
+      <div class="section">
+        <div class="section-title">
+          <span>Title Font</span>
+          <button id="autoFontBtn" type="button" class="btn btn-ghost btn-sm">Auto-Match</button>
+        </div>
+        <select id="fontSelect"></select>
+        <div id="fontReason" class="font-reason">Auto-matched to your title</div>
+      </div>
+
+      <!-- Background Gradient & Color Source -->
+      <div class="section">
+        <div class="section-title"><span>Background Gradient</span></div>
+
+        <div class="segmented" id="paletteSourceTabs">
+          <button type="button" data-source="image" class="active">Image Colors</button>
+          <button type="button" data-source="theme">Movie Theme</button>
+          <button type="button" data-source="custom">Custom</button>
+        </div>
+
+        <div id="paletteThemeNote" class="helper-note" style="margin-top:-4px; margin-bottom:6px;">
+          Extracted directly from your uploaded image.
+        </div>
+
+        <div class="palette-row">
+          <input id="color1" type="color" class="swatch-input" value="#14181c" title="Gradient color 1" />
+          <input id="color2" type="color" class="swatch-input" value="#2b3540" title="Gradient color 2" />
+          <input id="color3" type="color" class="swatch-input" value="#6c8094" title="Gradient color 3" />
+          <button id="reverseColorsBtn" type="button" class="btn btn-ghost btn-sm" style="height:36px;" title="Reverse gradient colors">⇄</button>
+        </div>
+
+        <div id="gradientPreviewBar" class="gradient-preview-bar"></div>
+
+        <div class="field" style="margin-top:12px; margin-bottom:8px;">
+          <label>Gradient Style</label>
+          <div class="segmented" id="gradientStyleTabs" style="margin-bottom:0;">
+            <button type="button" data-style="linear" class="active">Linear</button>
+            <button type="button" data-style="radial">Radial</button>
+            <button type="button" data-style="mesh">Ambient</button>
+          </div>
+        </div>
+
+        <div id="angleRow" class="range-row">
+          <span style="font-size:12px; color:var(--text-muted); min-width:44px;">Angle</span>
+          <input id="angleSlider" type="range" min="0" max="360" value="155" />
+          <span id="angleVal" class="range-val">155°</span>
+        </div>
+      </div>
+
+      <!-- Layout & Finishing -->
+      <div class="section">
+        <div class="section-title"><span>Layout &amp; Finish</span></div>
+        <div class="segmented" id="layoutTabs">
+          <button type="button" data-layout="framed" class="active">Framed</button>
+          <button type="button" data-layout="fade">Fade</button>
+          <button type="button" data-layout="editorial">Editorial</button>
+        </div>
+
+        <div class="range-row">
+          <span style="font-size:12px; color:var(--text-muted); min-width:44px;">Crop Y</span>
+          <input id="focusYSlider" type="range" min="0" max="100" value="50" />
+          <span id="focusYVal" class="range-val">50%</span>
+        </div>
+
+        <div class="field" style="margin-top:12px;">
+          <label for="aspectSelect">Export Size</label>
+          <select id="aspectSelect">
+            <option value="1200x1800">2:3 Classic Poster (1200 × 1800)</option>
+            <option value="1080x1350">4:5 Portrait / Instagram (1080 × 1350)</option>
+            <option value="1080x1080">1:1 Square (1080 × 1080)</option>
+          </select>
+        </div>
+
+        <label class="toggle-row">
+          <span>Subtle film grain texture</span>
+          <input id="grainToggle" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>Show color palette bar</span>
+          <input id="barToggle" type="checkbox" checked />
+        </label>
+      </div>
+
+      <div style="margin-top:14px; display:flex; flex-direction:column; gap:10px;">
+        <button id="downloadBtn" type="button" class="btn btn-primary" style="width:100%; height:46px; font-size:14.5px;">
+          Download High-Res PNG
+        </button>
+        <button id="shareBtn" type="button" class="btn hidden" style="width:100%; height:44px; font-size:14px;">
+          Share Poster
+        </button>
+      </div>
+    </aside>
+
+    <!-- Live Canvas Preview -->
+    <main class="preview-stage">
+      <div class="canvas-wrap">
+        <canvas id="posterCanvas" width="1200" height="1800"></canvas>
+      </div>
+      <div class="preview-meta">
+        <span id="sizeMeta">1200 × 1800 px</span>
+        <span>•</span>
+        <span id="fontMeta">Font: Cinzel</span>
+        <span>•</span>
+        <span id="paletteMeta">Image Gradient</span>
+      </div>
+    </main>
+  </section>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="fonts.js"></script>
+  <script src="palettes.js"></script>
+  <script src="metadata.js"></script>
+  <script src="posterRenderer.js"></script>
+  <script src="app.js"></script>
+</body>
+</html>
