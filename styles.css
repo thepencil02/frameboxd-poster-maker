@@ -33,19 +33,31 @@ body {
     radial-gradient(ellipse 55% 45% at 88% 0%, rgba(64, 188, 244, 0.08), transparent);
 }
 
-/* Header */
+/* Header — minimal logo only */
 .topbar {
-  height: 62px;
-  padding: 0 24px;
+  height: 54px;
+  padding: env(safe-area-inset-top) 20px 0;
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: center;
   border-bottom: 1px solid var(--border);
-  background: rgba(15, 18, 22, 0.85);
-  backdrop-filter: blur(12px);
+  background: rgba(15, 18, 22, 0.88);
+  backdrop-filter: blur(14px);
+  -webkit-backdrop-filter: blur(14px);
   position: sticky;
   top: 0;
-  z-index: 20;
+  z-index: 30;
+}
+
+.topbar-minimal .brand-logo {
+  width: 34px;
+  height: 34px;
+  border-radius: 9px;
+  transition: transform 0.25s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+.topbar-minimal .brand-logo:hover {
+  transform: scale(1.06);
 }
 
 .brand {
@@ -651,6 +663,183 @@ textarea {
   transform: translateY(0);
 }
 
+/* Smooth entrance & interaction animations */
+@keyframes fadeSlideUp {
+  from {
+    opacity: 0;
+    transform: translateY(14px) scale(0.985);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+@keyframes modalBackdropIn {
+  from { opacity: 0; }
+  to { opacity: 1; }
+}
+
+@keyframes posterPop {
+  0% {
+    opacity: 0.65;
+    transform: scale(0.972);
+  }
+  100% {
+    opacity: 1;
+    transform: scale(1);
+  }
+}
+
+@keyframes lbBounce {
+  0%, 80%, 100% {
+    transform: translateY(0) scale(0.85);
+    opacity: 0.55;
+  }
+  40% {
+    transform: translateY(-9px) scale(1.1);
+    opacity: 1;
+  }
+}
+
+@keyframes shimmerSweep {
+  0% { transform: translateX(-100%); }
+  100% { transform: translateX(220%); }
+}
+
+.upload-card {
+  animation: fadeSlideUp 0.55s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal-backdrop:not(.hidden) {
+  animation: modalBackdropIn 0.28s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.modal-backdrop:not(.hidden) .modal {
+  animation: fadeSlideUp 0.36s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.studio:not(.hidden) {
+  animation: fadeSlideUp 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.poster-pop {
+  animation: posterPop 0.42s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+/* Smoother global interactive transitions */
+.btn,
+.pill,
+.segmented button,
+.dropzone,
+input,
+textarea,
+select {
+  transition: transform 0.22s cubic-bezier(0.22, 1, 0.36, 1),
+              background-color 0.22s ease,
+              border-color 0.22s ease,
+              color 0.22s ease,
+              box-shadow 0.25s ease,
+              opacity 0.22s ease;
+}
+
+/* Searching animation (modal + poster overlay) */
+.search-loader {
+  margin-top: 14px;
+  padding: 16px 14px 14px;
+  border-radius: 12px;
+  background: rgba(14, 18, 23, 0.85);
+  border: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 10px;
+  animation: fadeSlideUp 0.3s cubic-bezier(0.22, 1, 0.36, 1) both;
+}
+
+.lb-dots-loader {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+}
+
+.lb-dots-loader span {
+  width: 11px;
+  height: 11px;
+  border-radius: 50%;
+  animation: lbBounce 1.1s cubic-bezier(0.45, 0.05, 0.55, 0.95) infinite;
+}
+
+.lb-dots-loader span:nth-child(1) {
+  background: var(--accent-orange);
+  animation-delay: 0s;
+}
+.lb-dots-loader span:nth-child(2) {
+  background: var(--accent-green);
+  animation-delay: 0.14s;
+}
+.lb-dots-loader span:nth-child(3) {
+  background: var(--accent-blue);
+  animation-delay: 0.28s;
+}
+
+.search-loader-text {
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--text);
+  letter-spacing: -0.01em;
+}
+
+.shimmer-bar {
+  position: relative;
+  width: 100%;
+  height: 3px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.08);
+  overflow: hidden;
+}
+
+.shimmer-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  width: 45%;
+  border-radius: 999px;
+  background: linear-gradient(90deg, transparent, var(--accent-orange), var(--accent-green), var(--accent-blue), transparent);
+  animation: shimmerSweep 1.35s cubic-bezier(0.4, 0, 0.2, 1) infinite;
+}
+
+.canvas-wrap {
+  position: relative;
+}
+
+.poster-search-overlay {
+  position: absolute;
+  inset: 0;
+  border-radius: 10px;
+  background: rgba(10, 13, 17, 0.72);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 12px;
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  text-align: center;
+  padding: 16px;
+  animation: modalBackdropIn 0.25s ease both;
+}
+
+/* Desktop sticky preview stage */
+.preview-stage {
+  position: sticky;
+  top: 54px;
+  height: calc(100vh - 54px);
+}
+
 /* Mobile & Android Chrome optimizations */
 button, a, select, input, textarea, .dropzone {
   touch-action: manipulation;
@@ -661,49 +850,44 @@ button, a, select, input, textarea, .dropzone {
 @media (max-width: 960px) {
   .topbar {
     height: auto;
-    min-height: 56px;
+    min-height: 52px;
     padding: calc(8px + env(safe-area-inset-top)) 14px 8px;
-    gap: 8px;
-  }
-  .brand span {
-    font-size: 14px;
-    white-space: nowrap;
-  }
-  .topbar-actions {
-    gap: 6px;
-  }
-  .topbar-actions .btn-sm {
-    padding: 0 10px;
-    height: 34px;
-    font-size: 12px;
+    justify-content: center;
   }
   .upload-stage {
     padding: 24px 16px calc(28px + env(safe-area-inset-bottom));
-    min-height: calc(100svh - 56px);
+    min-height: calc(100svh - 52px);
   }
   .dropzone {
     padding: 38px 20px;
   }
   .studio {
     grid-template-columns: 1fr;
-    min-height: calc(100svh - 56px);
+    min-height: calc(100svh - 52px);
   }
-  /* Show poster preview on top on mobile so edits are visible immediately */
+  /* Sticky fixed poster on top while bottom controls scroll smoothly */
   .preview-stage {
     order: -1;
-    padding: 16px 14px 12px;
-    border-bottom: 1px solid var(--border);
-    background: var(--bg);
+    position: sticky;
+    top: calc(52px + env(safe-area-inset-top));
+    height: auto;
+    z-index: 20;
+    padding: 12px 14px 10px;
+    border-bottom: 1px solid var(--border-strong);
+    background: rgba(15, 18, 22, 0.94);
+    backdrop-filter: blur(14px);
+    -webkit-backdrop-filter: blur(14px);
+    box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
   }
   .canvas-wrap {
-    max-height: 54svh;
+    max-height: 44svh;
   }
   #posterCanvas {
-    max-height: 52svh;
+    max-height: 42svh;
     width: auto;
   }
   .preview-meta {
-    margin-top: 8px;
+    margin-top: 6px;
     font-size: 11px;
     flex-wrap: wrap;
     justify-content: center;
@@ -711,9 +895,10 @@ button, a, select, input, textarea, .dropzone {
   }
   .sidebar {
     max-height: none;
+    overflow-y: visible;
     border-right: none;
     border-bottom: none;
-    padding: 14px 16px calc(32px + env(safe-area-inset-bottom));
+    padding: 14px 16px calc(40px + env(safe-area-inset-bottom));
   }
   /* Prevent Chrome Android auto-zoom on input focus & give touch-friendly sizing */
   input[type="text"],
