@@ -67,6 +67,10 @@
     studio: $('studio'),
     changeImageTopBtn: $('changeImageTopBtn'),
     downloadTopBtn: $('downloadTopBtn'),
+    modalSearchLoader: $('modalSearchLoader'),
+    modalSearchText: $('modalSearchText'),
+    posterSearchOverlay: $('posterSearchOverlay'),
+    posterSearchText: $('posterSearchText'),
     swapImageBtn: $('swapImageBtn'),
     sidebarTypePills: $('sidebarTypePills'),
     lookupInput: $('lookupInput'),
@@ -287,13 +291,33 @@
     }
 
     const prevModalText = els.modalSubmitLabel.textContent;
+    const searchLabel =
+      state.mediaType === 'anime'
+        ? `Searching MyAnimeList for “${query}”…`
+        : state.mediaType === 'show'
+        ? `Searching shows for “${query}”…`
+        : `Searching Letterboxd for “${query}”…`;
+
     els.modalSubmitBtn.disabled = true;
     els.modalSubmitLabel.innerHTML = '<span class="spinner"></span> Searching…';
     els.lookupBtn.disabled = true;
     els.lookupBtn.textContent = '…';
 
+    // Show smooth cinematic searching animation
+    if (els.modalSearchLoader) {
+      els.modalSearchText.textContent = searchLabel;
+      els.modalSearchLoader.classList.remove('hidden');
+    }
+    if (!openStudio && els.posterSearchOverlay) {
+      els.posterSearchText.textContent = searchLabel;
+      els.posterSearchOverlay.classList.remove('hidden');
+    }
+
+    // Ensure at least a brief smooth animation beat even for instant local matches
+    const minAnimDelay = new Promise((resolve) => setTimeout(resolve, 650));
+
     try {
-      const info = await lookupMediaInfo(query, state.mediaType);
+      const [info] = await Promise.all([lookupMediaInfo(query, state.mediaType), minAnimDelay]);
       if (info) {
         state.title = info.title || query;
         state.year = info.year || '';
@@ -304,8 +328,8 @@
         state.letterboxdUrl = info.letterboxdUrl || buildLetterboxdUrl(state.title);
         state.source = info.source || 'Lookup';
 
-        if (info.mediaType && state.mediaType === 'auto') {
-          // keep pill on Auto, just use fetched mediaType for matching
+        if (els.modalSearchText && openStudio) {
+          els.modalSearchText.textContent = 'Matching title font & gradient palette…';
         }
 
         // Auto-match font and movie theme palette
@@ -319,18 +343,22 @@
           els.promptModal.classList.add('hidden');
           els.uploadStage.classList.add('hidden');
           els.studio.classList.remove('hidden');
-          els.changeImageTopBtn.classList.remove('hidden');
-          els.downloadTopBtn.classList.remove('hidden');
         }
 
         await render();
+        els.posterCanvas.classList.remove('poster-pop');
+        void els.posterCanvas.offsetWidth;
+        els.posterCanvas.classList.add('poster-pop');
+
         showToast(
           info.source === 'Manual Entry'
-            ? 'No exact match found — edit details directly on the left!'
+            ? 'No exact match found — edit details directly!'
             : `Loaded from ${info.source}`
         );
       }
     } finally {
+      if (els.modalSearchLoader) els.modalSearchLoader.classList.add('hidden');
+      if (els.posterSearchOverlay) els.posterSearchOverlay.classList.add('hidden');
       els.modalSubmitBtn.disabled = false;
       els.modalSubmitLabel.textContent = prevModalText;
       els.lookupBtn.disabled = false;
@@ -386,8 +414,8 @@
       e.target.value = '';
     });
 
-    // Replace image buttons
-    els.changeImageTopBtn.addEventListener('click', () => els.fileInput.click());
+    // Replace image button
+    if (els.changeImageTopBtn) els.changeImageTopBtn.addEventListener('click', () => els.fileInput.click());
     els.swapImageBtn.addEventListener('click', () => els.fileInput.click());
 
     // Media type pills (modal & sidebar stay synced)
@@ -548,7 +576,7 @@
 
     // Downloads
     els.downloadBtn.addEventListener('click', downloadPoster);
-    els.downloadTopBtn.addEventListener('click', downloadPoster);
+    if (els.downloadTopBtn) els.downloadTopBtn.addEventListener('click', downloadPoster);
   }
 
   // Initialize
