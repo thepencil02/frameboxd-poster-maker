@@ -26,8 +26,13 @@ jobs:
           distribution: temurin
           java-version: 21
 
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+      - name: Verify pre-installed Android SDK
+        run: |
+          echo "ANDROID_HOME=$ANDROID_HOME"
+          echo "ANDROID_SDK_ROOT=$ANDROID_SDK_ROOT"
+          ls -la "$ANDROID_HOME" || true
+          echo "sdk.dir=$ANDROID_HOME" > /tmp/local.properties
+          yes | "$ANDROID_HOME/cmdline-tools/latest/bin/sdkmanager" --licenses > /dev/null 2>&1 || true
 
       - name: Prepare web assets
         run: |
@@ -84,6 +89,7 @@ jobs:
       - name: Sync Capacitor & Build Debug APK
         run: |
           npx cap sync android
+          cp /tmp/local.properties android/local.properties || true
           cd android
           chmod +x gradlew
           ./gradlew assembleDebug --no-daemon
