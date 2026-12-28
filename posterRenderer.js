@@ -1,0 +1,509 @@
+(function (global) {
+const { BODY_FONT_FAMILY, waitForFont } = global.PosterFonts;
+const { drawCanvasGradient, getContrastingTextColor } = global.PosterPalettes;
+
+// Subtle reusable noise canvas for film grain overlay
+let cachedGrainCanvas = null;
+function getGrainCanvas() {
+  if (cachedGrainCanvas) return cachedGrainCanvas;
+  const c = document.createElement('canvas');
+  c.width = 240;
+  c.height = 240;
+  const gctx = c.getContext('2d');
+  const img = gctx.createImageData(c.width, c.height);
+  for (let i = 0; i < img.data.length; i += 4) {
+    const v = Math.floor(Math.random() * 255);
+    img.data[i] = v;
+    img.data[i + 1] = v;
+    img.data[i + 2] = v;
+    img.data[i + 3] = 22;
+  }
+  gctx.putImageData(img, 0, 0);
+  cachedGrainCanvas = c;
+  return c;
+}
+
+function drawRoundedRect(ctx, x, y, w, h, r) {
+  const radius = Math.min(r, w / 2, h / 2);
+  ctx.beginPath();
+  ctx.moveTo(x + radius, y);
+  ctx.arcTo(x + w, y, x + w, y + h, radius);
+  ctx.arcTo(x + w, y + h, x, y + h, radius);
+  ctx.arcTo(x, y + h, x, y, radius);
+  ctx.arcTo(x, y, x + w, y, radius);
+  ctx.closePath();
+}
+
+function drawImageCover(ctx, img, x, y, w, h, focusY = 0.5) {
+  const imgRatio = img.naturalWidth / img.naturalHeight;
+  const boxRatio = w / h;
+  let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+  if (imgRatio > boxRatio) {
+    sw = img.naturalHeight * boxRatio;
+    sx = (img.naturalWidth - sw) * 0.5;
+  } else {
+    sh = img.naturalWidth / boxRatio;
+    sy = (img.naturalHeight - sh) * Math.max(0, Math.min(1, focusY));
+  }
+  ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
+}
+
+// Draw text with custom letter-spacing (supports center or left align)
+function drawSpacedText(ctx, text, x, y, letterSpacingPx, align = 'center') {
+  if (!letterSpacingPx || letterSpacingPx === 0) {
+    ctx.textAlign = align;
+    ctx.fillText(text, x, y);
+    return;
+  }
+  const chars = Array.from(text);
+  const widths = chars.map((ch) => ctx.measureText(ch).width);
+  const totalWidth = widths.reduce((a, b) => a + b, 0) + letterSpacingPx * Math.max(0, chars.length - 1);
+
+  let cursorX = x;
+  if (align === 'center') cursorX = x - totalWidth / 2;
+  else if (align === 'right') cursorX = x - totalWidth;
+
+  ctx.textAlign = 'left';
+  chars.forEach((ch, i) => {
+    ctx.fillText(ch, cursorX, y);
+    cursorX += widths[i] + letterSpacingPx;
+  });
+}
+
+function measureSpacedText(ctx, text, letterSpacingPx) {
+  const chars = Array.from(text);
+  const base = ctx.measureText(text).width;
+  return base + letterSpacingPx * Math.max(0, chars.length - 1);
+}
+
+// Wrap text cleanly without chopping off mid-sentence with ellipsis when possible
+function wrapLines(ctx, text, maxWidth, maxLines = 6, allowEllipsis = true) {
+  const words = (text || '').trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return [];
+  const lines = [];
+  let current = '';
+
+  for (let i = 0; i < words.length; i++) {
+    const word = words[i];
+    const test = current ? `${current} ${word}` : word;
+    if (ctx.measureText(test).width <= maxWidth) {
+      current = test;
+    } else {
+      if (current) lines.push(current);
+      if (allowEllipsis && lines.length === maxLines - 1) {
+        const rest = [word, ...words.slice(i + 1)].join(' ');
+        let finalLine = rest;
+        while (ctx.measureText(finalLine).width > maxWidth && finalLine.length > 3) {
+          finalLine = finalLine.slice(0, -1);
+        }
+        if (finalLine !== rest) {
+          finalLine = finalLine.replace(/[\s,.;:\-]+$/, '') + '…';
+        }
+        lines.push(finalLine);
+        return lines;
+      }
+      current = word;
+    }
+  }
+  if (current) lines.push(current);
+  return allowEllipsis ? lines.slice(0, maxLines) : lines;
+}
+
+// Dynamically fit title size to available width (supports 1 or 2 lines gracefully)
+function computeTitleLayout(ctx, rawTitle, font, maxWidth, baseSize, maxLines = 2) {
+  const text = font.uppercase ? rawTitle.toUpperCase() : rawTitle;
+  const words = text.trim().split(/\s+/).filter(Boolean);
+  if (!words.length) return { lines: ['UNTITLED'], size: baseSize, spacing: 0 };
+
+  let size = baseSize;
+  const minSize = Math.round(baseSize * 0.48);
+
+  while (size >= minSize) {
+    const weightPrefix = font.style === 'italic' ? 'italic ' : '';
+    ctx.font = `${weightPrefix}${font.weight} ${size}px "${font.family}", Georgia, serif`;
+    const spacing = Math.round(size * (font.letterSpacing || 0));
+
+    if (measureSpacedText(ctx, text, spacing) <= maxWidth) {
+      return { lines: [text], size, spacing };
+    }
+
+    // Try 2-line split when longer than 1 word
+    if (maxLines >= 2 && words.length >= 2) {
+      let bestSplit = null;
+      let bestDiff = Infinity;
+      for (let i = 1; i < words.length; i++) {
+        const l1 = words.slice(0, i).join(' ');
+        const l2 = words.slice(i).join(' ');
+        const w1 = measureSpacedText(ctx, l1, spacing);
+        const w2 = measureSpacedText(ctx, l2, spacing);
+        if (w1 <= maxWidth && w2 <= maxWidth) {
+          const diff = Math.abs(w1 - w2);
+          if (diff < bestDiff) {
+            bestDiff = diff;
+            bestSplit = [l1, l2];
+          }
+        }
+      }
+      if (bestSplit) {
+        return { lines: bestSplit, size, spacing };
+      }
+    }
+    size -= 3;
+  }
+
+  return {
+    lines: [text],
+    size: minSize,
+    spacing: Math.round(minSize * (font.letterSpacing || 0))
+  };
+}
+
+async function renderPosterToCanvas(canvas, state) {
+  const {
+    width = 1200,
+    height = 1800,
+    image,
+    title = 'YOUR TITLE',
+    year = '',
+    director = '',
+    directorLabel = 'DIRECTED BY',
+    description = '',
+    font,
+    paletteColors = ['#14181C', '#2B3540', '#6C8094'],
+    gradientStyle = 'linear',
+    gradientAngle = 155,
+    layout = 'framed',
+    focusY = 0.5,
+    grain = true,
+    showColorBar = true
+  } = state;
+
+  await waitForFont(font);
+
+  canvas.width = width;
+  canvas.height = height;
+  const ctx = canvas.getContext('2d');
+
+  // 1. Background gradient
+  drawCanvasGradient(ctx, width, height, paletteColors, gradientStyle, gradientAngle);
+
+  // Automatic readable ink color based on gradient luminance (slightly brighter in fade mode bottom)
+  const sampleForInk = layout === 'fade' ? [paletteColors[0], paletteColors[1] || paletteColors[0]] : paletteColors;
+  const ink = getContrastingTextColor(sampleForInk);
+  const isDarkBg = ink === '#F5F6F8';
+  const mutedInk = isDarkBg ? 'rgba(245, 246, 248, 0.72)' : 'rgba(16, 18, 22, 0.68)';
+  const subtleLine = isDarkBg ? 'rgba(245, 246, 248, 0.22)' : 'rgba(16, 18, 22, 0.18)';
+
+  const padX = Math.round(width * 0.08);
+  const contentW = width - padX * 2;
+  const scale = width / 1200;
+  const aspect = height / width; // 1.0 (1:1), 1.25 (4:5), 1.5 (2:3)
+  const isSquare = aspect <= 1.1;
+  const isPortrait45 = aspect > 1.1 && aspect < 1.38;
+  const vScale = Math.min(scale, height / 1500);
+
+  // Helper: draw color palette bar centered at the top (adapts to every aspect ratio)
+  const drawTopPaletteBar = (centerY) => {
+    if (!showColorBar || paletteColors.length < 2) return 0;
+    const cols = paletteColors.slice(0, 4);
+    const barH = Math.max(6, Math.round(10 * vScale));
+    const swW = Math.round((isSquare ? 44 : 52) * scale);
+    const gap = Math.round(10 * scale);
+    const totalW = cols.length * swW + (cols.length - 1) * gap;
+    const startX = (width - totalW) / 2;
+    const topY = centerY - barH / 2;
+
+    // Subtle backing pill in fade mode so swatches stay crisp over bright images
+    if (layout === 'fade') {
+      ctx.save();
+      drawRoundedRect(
+        ctx,
+        startX - Math.round(12 * scale),
+        topY - Math.round(8 * vScale),
+        totalW + Math.round(24 * scale),
+        barH + Math.round(16 * vScale),
+        Math.round(10 * vScale)
+      );
+      ctx.fillStyle = 'rgba(0, 0, 0, 0.34)';
+      ctx.fill();
+      ctx.restore();
+    }
+
+    cols.forEach((col, i) => {
+      ctx.save();
+      drawRoundedRect(ctx, startX + i * (swW + gap), topY, swW, barH, Math.round(3 * vScale));
+      ctx.fillStyle = col;
+      ctx.fill();
+      ctx.strokeStyle = isDarkBg ? 'rgba(255,255,255,0.22)' : 'rgba(0,0,0,0.18)';
+      ctx.lineWidth = Math.max(1, 1.2 * vScale);
+      ctx.stroke();
+      ctx.restore();
+    });
+    return barH;
+  };
+
+  let textStartY = 0;
+
+  if (layout === 'framed') {
+    // Classic gallery framed image with ambient shadow
+    const topBarCenterY = showColorBar && paletteColors.length >= 2 ? Math.round(height * (isSquare ? 0.036 : 0.034)) : 0;
+    const imgTop = showColorBar && paletteColors.length >= 2
+      ? Math.round(height * (isSquare ? 0.068 : 0.064))
+      : Math.round(height * 0.055);
+    const imgH = Math.round(height * (isSquare ? 0.49 : isPortrait45 ? 0.54 : 0.57));
+    const cornerR = Math.round(18 * scale);
+
+    if (showColorBar && paletteColors.length >= 2) {
+      drawTopPaletteBar(topBarCenterY);
+    }
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
+    ctx.shadowBlur = Math.round(52 * scale);
+    ctx.shadowOffsetY = Math.round(24 * scale);
+    drawRoundedRect(ctx, padX, imgTop, contentW, imgH, cornerR);
+    ctx.fillStyle = '#0D1014';
+    ctx.fill();
+    ctx.restore();
+
+    ctx.save();
+    drawRoundedRect(ctx, padX, imgTop, contentW, imgH, cornerR);
+    ctx.clip();
+    if (image) {
+      drawImageCover(ctx, image, padX, imgTop, contentW, imgH, focusY);
+    } else {
+      ctx.fillStyle = 'rgba(0,0,0,0.28)';
+      ctx.fillRect(padX, imgTop, contentW, imgH);
+    }
+    ctx.restore();
+
+    // Subtle crisp inner frame border
+    ctx.save();
+    drawRoundedRect(ctx, padX, imgTop, contentW, imgH, cornerR);
+    ctx.strokeStyle = isDarkBg ? 'rgba(255,255,255,0.14)' : 'rgba(0,0,0,0.12)';
+    ctx.lineWidth = Math.max(1.5, 2 * scale);
+    ctx.stroke();
+    ctx.restore();
+
+    textStartY = imgTop + imgH + Math.round(height * (isSquare ? 0.042 : 0.048));
+  } else if (layout === 'fade') {
+    // Full-bleed hero image fading seamlessly into the gradient backdrop
+    const imgH = Math.round(height * (isSquare ? 0.58 : isPortrait45 ? 0.62 : 0.66));
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, 0, width, imgH);
+    ctx.clip();
+    if (image) {
+      drawImageCover(ctx, image, 0, 0, width, imgH, focusY);
+    }
+    ctx.restore();
+
+    // Top color palette bar centered over hero image
+    if (showColorBar && paletteColors.length >= 2) {
+      drawTopPaletteBar(Math.round(height * (isSquare ? 0.042 : 0.036)));
+    }
+
+    // Smooth atmospheric dissolve into primary dark/base gradient tone
+    const fadeColor = paletteColors[0] || '#14181C';
+    const fadeGrad = ctx.createLinearGradient(0, imgH * 0.42, 0, imgH + Math.round(height * 0.03));
+    fadeGrad.addColorStop(0, 'rgba(0,0,0,0)');
+    fadeGrad.addColorStop(0.68, hexToRgba(fadeColor, 0.72));
+    fadeGrad.addColorStop(1, fadeColor);
+    ctx.fillStyle = fadeGrad;
+    ctx.fillRect(0, imgH * 0.4, width, imgH * 0.68);
+
+    // Fill lower canvas cleanly with gradient continuation
+    const lowerGrad = ctx.createLinearGradient(0, imgH, 0, height);
+    lowerGrad.addColorStop(0, fadeColor);
+    lowerGrad.addColorStop(1, paletteColors[1] || fadeColor);
+    ctx.fillStyle = lowerGrad;
+    ctx.fillRect(0, imgH - 2, width, height - imgH + 2);
+
+    textStartY = Math.round(height * (isSquare ? 0.56 : isPortrait45 ? 0.60 : 0.635));
+  } else {
+    // Minimalist Editorial (A24 / Criterion vibe)
+    const inset = Math.round(Math.min(width, height) * 0.05);
+    ctx.save();
+    ctx.strokeStyle = subtleLine;
+    ctx.lineWidth = Math.max(1.5, 2 * scale);
+    ctx.strokeRect(inset, inset, width - inset * 2, height - inset * 2);
+    ctx.restore();
+
+    const imgX = inset + Math.round(width * 0.025);
+    const imgW = width - imgX * 2;
+    const topBarOffset = showColorBar && paletteColors.length >= 2 ? Math.round(height * 0.042) : 0;
+    if (showColorBar && paletteColors.length >= 2) {
+      drawTopPaletteBar(inset + Math.round(height * 0.026));
+    }
+    const imgTop = inset + Math.round(height * 0.02) + topBarOffset;
+    const imgH = Math.round(height * (isSquare ? 0.45 : isPortrait45 ? 0.50 : 0.54));
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(imgX, imgTop, imgW, imgH);
+    ctx.clip();
+    if (image) {
+      drawImageCover(ctx, image, imgX, imgTop, imgW, imgH, focusY);
+    }
+    ctx.restore();
+
+    textStartY = imgTop + imgH + Math.round(height * (isSquare ? 0.036 : 0.042));
+  }
+
+  // Reserve dedicated bottom zone for the AKSHAY PATGAR watermark so NOTHING ever overlaps it
+  const wmSize = Math.max(12, Math.round(18 * vScale));
+  const wmY = height - Math.round(height * (isSquare ? 0.034 : 0.03));
+  const textMaxBottom = wmY - wmSize - Math.round(height * (isSquare ? 0.026 : 0.022));
+  const totalTextBudget = Math.max(Math.round(120 * vScale), textMaxBottom - textStartY);
+
+  const align = layout === 'editorial' ? 'left' : 'center';
+  const anchorX = layout === 'editorial' ? padX : width / 2;
+
+  // Title typography — capped proportionally to available vertical space so 2-line titles never crowd the footer
+  const rawBaseTitleSize = Math.round((layout === 'editorial' ? 84 : 92) * (isSquare ? 0.72 * scale : isPortrait45 ? 0.86 * scale : scale));
+  const maxTitleSizeByBudget = description && description.trim()
+    ? Math.round(totalTextBudget * 0.25)
+    : Math.round(totalTextBudget * 0.34);
+  const baseTitleSize = Math.min(rawBaseTitleSize, Math.max(Math.round(38 * scale), maxTitleSizeByBudget));
+
+  const titleInfo = computeTitleLayout(
+    ctx,
+    title || 'UNTITLED',
+    font,
+    contentW * (layout === 'editorial' ? 0.96 : 0.94),
+    baseTitleSize,
+    2
+  );
+
+  const weightPrefix = font.style === 'italic' ? 'italic ' : '';
+  ctx.font = `${weightPrefix}${font.weight} ${titleInfo.size}px "${font.family}", Georgia, serif`;
+  ctx.fillStyle = ink;
+  ctx.textBaseline = 'top';
+
+  const lineHeight = Math.round(titleInfo.size * 1.08);
+  let cursorY = textStartY;
+  titleInfo.lines.forEach((line) => {
+    drawSpacedText(ctx, line, anchorX, cursorY, titleInfo.spacing, align);
+    cursorY += lineHeight;
+  });
+
+  // Gap + subtle horizontal rule
+  cursorY += Math.round(18 * vScale);
+
+  ctx.save();
+  ctx.strokeStyle = subtleLine;
+  ctx.lineWidth = Math.max(1, 2 * vScale);
+  const ruleW = layout === 'editorial' ? contentW : Math.round(width * 0.14);
+  const ruleX = layout === 'editorial' ? padX : width / 2 - ruleW / 2;
+  ctx.beginPath();
+  ctx.moveTo(ruleX, cursorY);
+  ctx.lineTo(ruleX + ruleW, cursorY);
+  ctx.stroke();
+  ctx.restore();
+
+  cursorY += Math.round(20 * vScale);
+
+  // Year badge + Director line
+  const metaParts = [];
+  if (year) metaParts.push(year.trim());
+  if (director) metaParts.push(`${directorLabel.toUpperCase()} ${director.toUpperCase()}`);
+  const metaText = metaParts.join('   •   ');
+
+  if (metaText) {
+    const metaSize = Math.max(13, Math.round(22 * vScale));
+    ctx.font = `600 ${metaSize}px "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
+    ctx.fillStyle = mutedInk;
+    // Shrink meta line slightly if very long on narrow widths
+    let spacing = Math.round(2.8 * vScale);
+    let activeMetaSize = metaSize;
+    while (measureSpacedText(ctx, metaText, spacing) > contentW * 0.96 && activeMetaSize > 12) {
+      activeMetaSize -= 1;
+      spacing = Math.max(1, spacing - 0.3);
+      ctx.font = `600 ${activeMetaSize}px "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
+    }
+    drawSpacedText(ctx, metaText, anchorX, cursorY, spacing, align);
+    cursorY += Math.round(activeMetaSize + 20 * vScale);
+  }
+
+  // Complete-sentence description — strictly bounded above textMaxBottom (never touches watermark)
+  if (description && description.trim()) {
+    const descWidth = layout === 'editorial' ? contentW * 0.94 : contentW * 0.88;
+    const availableH = Math.max(Math.round(32 * vScale), textMaxBottom - cursorY);
+
+    let descSize = Math.round(26 * vScale);
+    const minDescSize = Math.round(13 * vScale);
+    let descLines = [];
+    let descLH = Math.round(descSize * 1.4);
+    let fitFound = false;
+
+    while (descSize >= minDescSize) {
+      ctx.font = `400 ${descSize}px "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
+      descLH = Math.round(descSize * 1.4);
+      const wrapped = wrapLines(ctx, description, descWidth, 12, false);
+      if (wrapped.length * descLH <= availableH) {
+        descLines = wrapped;
+        fitFound = true;
+        break;
+      }
+      descSize -= 1.25;
+    }
+
+    if (!fitFound) {
+      ctx.font = `400 ${minDescSize}px "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
+      descLH = Math.round(minDescSize * 1.38);
+      const sentences = description.match(/[^.!?]+[.!?]+/g) || [description];
+      let chosen = sentences[0].trim();
+      for (let i = 1; i < sentences.length; i++) {
+        const next = `${chosen} ${sentences[i].trim()}`;
+        if (wrapLines(ctx, next, descWidth, 12, false).length * descLH <= availableH) {
+          chosen = next;
+        } else {
+          break;
+        }
+      }
+      descLines = wrapLines(ctx, chosen, descWidth, 12, false);
+    }
+
+    ctx.fillStyle = isDarkBg ? 'rgba(245, 246, 248, 0.86)' : 'rgba(16, 18, 22, 0.84)';
+    descLines.forEach((ln) => {
+      if (cursorY + descLH > textMaxBottom + 2) return;
+      ctx.textAlign = align;
+      ctx.fillText(ln, anchorX, cursorY);
+      cursorY += descLH;
+    });
+  }
+
+  // Subtle centered watermark at bottom (Times New Roman, 50% opacity)
+  ctx.save();
+  ctx.font = `400 ${wmSize}px "Times New Roman", Times, serif`;
+  ctx.fillStyle = ink;
+  ctx.globalAlpha = 0.5;
+  ctx.textBaseline = 'middle';
+  drawSpacedText(ctx, 'AKSHAY PATGAR', width / 2, wmY, Math.round(2.5 * vScale), 'center');
+  ctx.restore();
+
+  // Film grain overlay for tactile print texture
+  if (grain) {
+    const pattern = ctx.createPattern(getGrainCanvas(), 'repeat');
+    if (pattern) {
+      ctx.save();
+      ctx.globalAlpha = isDarkBg ? 0.52 : 0.34;
+      ctx.fillStyle = pattern;
+      ctx.fillRect(0, 0, width, height);
+      ctx.restore();
+    }
+  }
+}
+
+function hexToRgba(hex, alpha) {
+  const clean = hex.replace('#', '');
+  const r = parseInt(clean.substring(0, 2), 16) || 20;
+  const g = parseInt(clean.substring(2, 4), 16) || 24;
+  const b = parseInt(clean.substring(4, 6), 16) || 28;
+  return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+}
+
+global.PosterRenderer = {
+  renderPosterToCanvas
+};
+})(window);
