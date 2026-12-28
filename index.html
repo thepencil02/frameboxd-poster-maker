@@ -18,16 +18,8 @@
   <link rel="stylesheet" href="styles.css" />
 </head>
 <body>
-  <header class="topbar">
-    <div class="brand">
-      <img src="icon.png" alt="FrameBoxd logo" class="brand-logo" />
-      <span>FrameBoxd Poster Maker</span>
-    </div>
-    <div class="topbar-actions">
-      <button id="installAppBtn" class="btn btn-ghost btn-sm hidden">Install App</button>
-      <button id="changeImageTopBtn" class="btn btn-ghost btn-sm hidden">Change Image</button>
-      <button id="downloadTopBtn" class="btn btn-primary btn-sm hidden">Download PNG</button>
-    </div>
+  <header class="topbar topbar-minimal">
+    <img src="icon.png" alt="FrameBoxd logo" class="brand-logo" />
   </header>
 
   <!-- Step 1: Upload Image -->
@@ -100,6 +92,14 @@
         <p class="helper-note">
           Tip: You can also paste a link like <code>https://letterboxd.com/film/parasite-2019/</code>.
         </p>
+      </div>
+
+      <div id="modalSearchLoader" class="search-loader hidden" aria-live="polite">
+        <div class="lb-dots-loader" aria-hidden="true">
+          <span></span><span></span><span></span>
+        </div>
+        <div class="search-loader-text" id="modalSearchText">Searching cinema database…</div>
+        <div class="shimmer-bar"></div>
       </div>
 
       <div class="modal-footer">
@@ -262,10 +262,16 @@
       </div>
     </aside>
 
-    <!-- Live Canvas Preview -->
+    <!-- Live Canvas Preview (stays fixed/sticky while customizing controls) -->
     <main class="preview-stage">
       <div class="canvas-wrap">
         <canvas id="posterCanvas" width="1200" height="1800"></canvas>
+        <div id="posterSearchOverlay" class="poster-search-overlay hidden" aria-live="polite">
+          <div class="lb-dots-loader" aria-hidden="true">
+            <span></span><span></span><span></span>
+          </div>
+          <span id="posterSearchText">Searching…</span>
+        </div>
       </div>
       <div class="preview-meta">
         <span id="sizeMeta">1200 × 1800 px</span>
