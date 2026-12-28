@@ -1,0 +1,33 @@
+{
+  "id": "./",
+  "name": "FrameBoxd — Movie, Show & Anime Poster Maker",
+  "short_name": "FrameBoxd",
+  "description": "Turn any movie, TV show, or anime still into a styled cinema poster with Letterboxd & MyAnimeList metadata, matched fonts, and custom gradients.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "background_color": "#0F1216",
+  "theme_color": "#0F1216",
+  "orientation": "portrait-primary",
+  "categories": ["photo", "entertainment", "utilities"],
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ]
+}
