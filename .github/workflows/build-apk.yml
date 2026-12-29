@@ -123,6 +123,9 @@ jobs:
                   super.onCreate(savedInstanceState);
                   if (getBridge() != null && getBridge().getWebView() != null) {
                       WebView webView = getBridge().getWebView();
+                      webView.getSettings().setSupportZoom(false);
+                      webView.getSettings().setBuiltInZoomControls(false);
+                      webView.getSettings().setDisplayZoomControls(false);
                       webView.addJavascriptInterface(new PosterBridge(), "AndroidPosterBridge");
                   }
               }
