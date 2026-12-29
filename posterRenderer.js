@@ -34,17 +34,23 @@ function drawRoundedRect(ctx, x, y, w, h, r) {
   ctx.closePath();
 }
 
-function drawImageCover(ctx, img, x, y, w, h, focusY = 0.5) {
+function drawImageCover(ctx, img, x, y, w, h, focusY = 0.5, focusX = 0.5, zoom = 1) {
+  const safeZoom = Math.max(1, Math.min(3, zoom || 1));
   const imgRatio = img.naturalWidth / img.naturalHeight;
   const boxRatio = w / h;
-  let sx = 0, sy = 0, sw = img.naturalWidth, sh = img.naturalHeight;
+  let baseW = img.naturalWidth;
+  let baseH = img.naturalHeight;
   if (imgRatio > boxRatio) {
-    sw = img.naturalHeight * boxRatio;
-    sx = (img.naturalWidth - sw) * 0.5;
+    baseW = img.naturalHeight * boxRatio;
   } else {
-    sh = img.naturalWidth / boxRatio;
-    sy = (img.naturalHeight - sh) * Math.max(0, Math.min(1, focusY));
+    baseH = img.naturalWidth / boxRatio;
   }
+  const sw = baseW / safeZoom;
+  const sh = baseH / safeZoom;
+  const maxSx = Math.max(0, img.naturalWidth - sw);
+  const maxSy = Math.max(0, img.naturalHeight - sh);
+  const sx = maxSx * Math.max(0, Math.min(1, focusX));
+  const sy = maxSy * Math.max(0, Math.min(1, focusY));
   ctx.drawImage(img, sx, sy, sw, sh, x, y, w, h);
 }
 
@@ -164,6 +170,7 @@ async function renderPosterToCanvas(canvas, state) {
     height = 1800,
     image,
     title = 'YOUR TITLE',
+    originalTitle = '',
     year = '',
     director = '',
     directorLabel = 'DIRECTED BY',
@@ -173,7 +180,9 @@ async function renderPosterToCanvas(canvas, state) {
     gradientStyle = 'linear',
     gradientAngle = 155,
     layout = 'framed',
+    focusX = 0.5,
     focusY = 0.5,
+    zoom = 1,
     grain = true,
     showColorBar = true
   } = state;
@@ -187,12 +196,13 @@ async function renderPosterToCanvas(canvas, state) {
   // 1. Background gradient
   drawCanvasGradient(ctx, width, height, paletteColors, gradientStyle, gradientAngle);
 
-  // Automatic readable ink color based on gradient luminance (slightly brighter in fade mode bottom)
+  // Automatic readable ink color based on gradient luminance (Polaroid uses warm paper card!)
   const sampleForInk = layout === 'fade' ? [paletteColors[0], paletteColors[1] || paletteColors[0]] : paletteColors;
-  const ink = getContrastingTextColor(sampleForInk);
-  const isDarkBg = ink === '#F5F6F8';
-  const mutedInk = isDarkBg ? 'rgba(245, 246, 248, 0.72)' : 'rgba(16, 18, 22, 0.68)';
-  const subtleLine = isDarkBg ? 'rgba(245, 246, 248, 0.22)' : 'rgba(16, 18, 22, 0.18)';
+  let ink = getContrastingTextColor(sampleForInk);
+  let isDarkBg = ink === '#F5F6F8';
+  let mutedInk = isDarkBg ? 'rgba(245, 246, 248, 0.72)' : 'rgba(16, 18, 22, 0.68)';
+  let subtleLine = isDarkBg ? 'rgba(245, 246, 248, 0.22)' : 'rgba(16, 18, 22, 0.18)';
+  const wmInk = ink;
 
   const padX = Math.round(width * 0.08);
   const contentW = width - padX * 2;
@@ -270,7 +280,7 @@ async function renderPosterToCanvas(canvas, state) {
     drawRoundedRect(ctx, padX, imgTop, contentW, imgH, cornerR);
     ctx.clip();
     if (image) {
-      drawImageCover(ctx, image, padX, imgTop, contentW, imgH, focusY);
+      drawImageCover(ctx, image, padX, imgTop, contentW, imgH, focusY, focusX, zoom);
     } else {
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.fillRect(padX, imgTop, contentW, imgH);
@@ -294,7 +304,7 @@ async function renderPosterToCanvas(canvas, state) {
     ctx.rect(0, 0, width, imgH);
     ctx.clip();
     if (image) {
-      drawImageCover(ctx, image, 0, 0, width, imgH, focusY);
+      drawImageCover(ctx, image, 0, 0, width, imgH, focusY, focusX, zoom);
     }
     ctx.restore();
 
@@ -343,17 +353,89 @@ async function renderPosterToCanvas(canvas, state) {
     ctx.rect(imgX, imgTop, imgW, imgH);
     ctx.clip();
     if (image) {
-      drawImageCover(ctx, image, imgX, imgTop, imgW, imgH, focusY);
+      drawImageCover(ctx, image, imgX, imgTop, imgW, imgH, focusY, focusX, zoom);
     }
     ctx.restore();
 
     textStartY = imgTop + imgH + Math.round(height * (isSquare ? 0.036 : 0.042));
+  } else if (layout === 'polaroid') {
+    // Classic Polaroid instant-film card floating on gradient backdrop
+    const cardPadX = Math.round(width * 0.075);
+    const cardTop = showColorBar && paletteColors.length >= 2
+      ? Math.round(height * (isSquare ? 0.068 : 0.064))
+      : Math.round(height * 0.05);
+    const cardBottom = height - Math.round(height * (isSquare ? 0.068 : 0.064));
+    const cardW = width - cardPadX * 2;
+    const cardH = cardBottom - cardTop;
+
+    if (showColorBar && paletteColors.length >= 2) {
+      drawTopPaletteBar(Math.round(height * (isSquare ? 0.034 : 0.032)));
+    }
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.36)';
+    ctx.shadowBlur = Math.round(48 * scale);
+    ctx.shadowOffsetY = Math.round(22 * scale);
+    drawRoundedRect(ctx, cardPadX, cardTop, cardW, cardH, Math.round(12 * scale));
+    ctx.fillStyle = '#F4F1EA';
+    ctx.fill();
+    ctx.restore();
+
+    const innerPad = Math.round(width * 0.04);
+    const imgX = cardPadX + innerPad;
+    const imgY = cardTop + innerPad;
+    const imgW = cardW - innerPad * 2;
+    const imgH = Math.round(cardH * (isSquare ? 0.56 : isPortrait45 ? 0.59 : 0.61));
+
+    ctx.save();
+    drawRoundedRect(ctx, imgX, imgY, imgW, imgH, Math.round(6 * scale));
+    ctx.clip();
+    if (image) {
+      drawImageCover(ctx, image, imgX, imgY, imgW, imgH, focusY, focusX, zoom);
+    }
+    ctx.restore();
+
+    // Switch text colors to dark charcoal on the cream Polaroid chin
+    ink = '#17191C';
+    isDarkBg = false;
+    mutedInk = 'rgba(23, 25, 28, 0.66)';
+    subtleLine = 'rgba(23, 25, 28, 0.16)';
+    textStartY = imgY + imgH + Math.round(height * (isSquare ? 0.028 : 0.034));
+  } else if (layout === 'noirstrip') {
+    // Widescreen cinema strip with subtle letterbox bars
+    const topBarCenterY = showColorBar && paletteColors.length >= 2 ? Math.round(height * 0.032) : 0;
+    if (showColorBar && paletteColors.length >= 2) {
+      drawTopPaletteBar(topBarCenterY);
+    }
+    const stripTop = showColorBar && paletteColors.length >= 2
+      ? Math.round(height * (isSquare ? 0.072 : 0.08))
+      : Math.round(height * 0.06);
+    const barThickness = Math.round(height * (isSquare ? 0.022 : 0.026));
+    const imgH = Math.round(height * (isSquare ? 0.43 : isPortrait45 ? 0.46 : 0.48));
+
+    // Top & bottom cinema letterbox bars
+    ctx.fillStyle = '#090B0E';
+    ctx.fillRect(0, stripTop, width, barThickness);
+    ctx.fillRect(0, stripTop + barThickness + imgH, width, barThickness);
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(0, stripTop + barThickness, width, imgH);
+    ctx.clip();
+    if (image) {
+      drawImageCover(ctx, image, 0, stripTop + barThickness, width, imgH, focusY, focusX, zoom);
+    }
+    ctx.restore();
+
+    textStartY = stripTop + barThickness * 2 + imgH + Math.round(height * (isSquare ? 0.04 : 0.05));
   }
 
   // Reserve dedicated bottom zone for the AKSHAY PATGAR watermark so NOTHING ever overlaps it
   const wmSize = Math.max(12, Math.round(18 * vScale));
   const wmY = height - Math.round(height * (isSquare ? 0.034 : 0.03));
-  const textMaxBottom = wmY - wmSize - Math.round(height * (isSquare ? 0.026 : 0.022));
+  const textMaxBottom = layout === 'polaroid'
+    ? height - Math.round(height * (isSquare ? 0.082 : 0.078))
+    : wmY - wmSize - Math.round(height * (isSquare ? 0.026 : 0.022));
   const totalTextBudget = Math.max(Math.round(120 * vScale), textMaxBottom - textStartY);
 
   const align = layout === 'editorial' ? 'left' : 'center';
@@ -387,8 +469,20 @@ async function renderPosterToCanvas(canvas, state) {
     cursorY += lineHeight;
   });
 
+  // Optional Original Language Title below English title
+  if (originalTitle && originalTitle.trim() && originalTitle.trim().toLowerCase() !== (title || '').trim().toLowerCase()) {
+    const origSize = Math.max(14, Math.round(titleInfo.size * 0.34));
+    ctx.save();
+    ctx.font = `500 ${origSize}px "${BODY_FONT_FAMILY}", "Noto Sans JP", "Noto Sans KR", "Noto Sans SC", system-ui, sans-serif`;
+    ctx.fillStyle = mutedInk;
+    cursorY += Math.round(8 * vScale);
+    drawSpacedText(ctx, originalTitle.trim(), anchorX, cursorY, Math.round(1.6 * vScale), align);
+    cursorY += Math.round(origSize * 1.18);
+    ctx.restore();
+  }
+
   // Gap + subtle horizontal rule
-  cursorY += Math.round(18 * vScale);
+  cursorY += Math.round(16 * vScale);
 
   ctx.save();
   ctx.strokeStyle = subtleLine;
@@ -476,7 +570,7 @@ async function renderPosterToCanvas(canvas, state) {
   // Subtle centered watermark at bottom (Times New Roman, 50% opacity)
   ctx.save();
   ctx.font = `400 ${wmSize}px "Times New Roman", Times, serif`;
-  ctx.fillStyle = ink;
+  ctx.fillStyle = wmInk;
   ctx.globalAlpha = 0.5;
   ctx.textBaseline = 'middle';
   drawSpacedText(ctx, 'AKSHAY PATGAR', width / 2, wmY, Math.round(2.5 * vScale), 'center');
