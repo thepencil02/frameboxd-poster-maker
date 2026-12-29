@@ -1,4 +1,4 @@
-const CACHE_NAME = 'frameboxd-v4';
+const CACHE_NAME = 'frameboxd-v5';
 const APP_SHELL = [
   './',
   './index.html',
@@ -9,6 +9,7 @@ const APP_SHELL = [
   './posterRenderer.js',
   './app.js',
   './manifest.json',
+  './logo.svg',
   './icon.png',
   './icon-192.png',
   './icon-512.png'
