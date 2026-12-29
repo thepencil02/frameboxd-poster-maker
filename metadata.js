@@ -603,6 +603,99 @@ async function fetchiTunesMovie(query) {
   }
 }
 
+// Clean a candidate native title extracted from Wikipedia wikitext/extract
+function cleanOriginalTitleCandidate(raw, englishTitle = '') {
+  if (!raw) return '';
+  let s = raw
+    .replace(/<ref[^>]*>[\s\S]*?<\/ref>/gi, '')
+    .replace(/<ref[^>]*\/>/gi, '')
+    .replace(/<[^>]+>/g, '')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .replace(/\[\[([^\]|]+)\|([^\]]+)\]\]/g, '$2')
+    .replace(/\[\[([^\]]+)\]\]/g, '$1')
+    .replace(/''+/g, '')
+    .replace(/&nbsp;/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim();
+
+  const langMatch = s.match(/\{\{(?:lang(?:-[a-z-]+)?|nihongo\d*|native name|zh|ko|ja|hi|ta|te|ml|kn|fr|es|de|it|pt|ru|ar|fa|tr)\|([^}]+)\}\}/i);
+  if (langMatch) {
+    const parts = langMatch[1].split('|').map((p) => p.trim()).filter((p) => p && !/^[a-z]{2,3}(-[a-z]+)?$/i.test(p) && !/^(t|lit|p|s|c|r|links)=/i.test(p));
+    const nonAscii = parts.find((p) => /[^\x00-\x7F]/.test(p));
+    s = nonAscii || parts[0] || '';
+  }
+
+  s = s.replace(/\{\{[^}]*\}\}/g, '').replace(/[{}]/g, '').replace(/^[,;:\-–—\s]+|[,;:\-–—\s]+$/g, '').trim();
+  if (!s || s.length < 2 || s.length > 80) return '';
+  if (s.toLowerCase() === (englishTitle || '').toLowerCase().trim()) return '';
+  if (/^(see below|n\/a|none|unknown|\d+)$/i.test(s)) return '';
+  return s;
+}
+
+// Extract native/original title from Wikipedia wikitext & opening paragraph
+function extractOriginalTitleFromWiki(wikitext = '', extract = '', englishTitle = '') {
+  const fieldRe = /^\s*\|\s*(?:native_name|native_title|original_title|original_name|japanese|korean|chinese|mandarin|cantonese|hindi|tamil|telugu|malayalam|kannada|bengali|marathi|punjabi|french|spanish|german|italian|portuguese|russian|persian|arabic|turkish|thai|vietnamese|indonesian)\s*=\s*(.+)$/gim;
+  let m;
+  while ((m = fieldRe.exec(wikitext)) !== null) {
+    const cand = cleanOriginalTitleCandidate(m[1], englishTitle);
+    if (cand) return cand;
+  }
+
+  const nonLatinRe = /\(([^()]*[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0900-\u097f\u0b80-\u0bff\u0c00-\u0c7f\u0d00-\u0d7f\u0c80-\u0cff\u0600-\u06ff\u0400-\u04ff\u0e00-\u0e7f\u0370-\u03ff][^()]*)\)/;
+  const intro = extract.slice(0, 320);
+  const parenMatch = intro.match(nonLatinRe);
+  if (parenMatch) {
+    const chunks = parenMatch[1].split(/[;,]/).map((c) => c.trim());
+    const scriptChunk = chunks.find(
+      (c) =>
+        !/^(lit\.|transl\.|romanized|hepburn|also known)/i.test(c) &&
+        /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0900-\u097f\u0b80-\u0bff\u0c00-\u0c7f\u0d00-\u0d7f\u0c80-\u0cff\u0600-\u06ff\u0400-\u04ff\u0e00-\u0e7f\u0370-\u03ff]/.test(c)
+    );
+    if (scriptChunk) {
+      const cleaned = cleanOriginalTitleCandidate(scriptChunk.replace(/^[a-zA-Z\s]+:\s*/, ''), englishTitle);
+      if (cleaned) return cleaned;
+    }
+  }
+
+  const introWiki = wikitext.slice(0, 900);
+  const langTemplateMatch = introWiki.match(/\{\{(?:lang-(?:fr|es|de|it|pt|pl|sv|da|no|fi|nl|tr|ro|cs|hu)|nihongo)\|([^}]+)\}\}/i);
+  if (langTemplateMatch) {
+    const first = langTemplateMatch[1].split('|').map((p) => p.trim()).filter((p) => p && !/^(lit|t|p)=/i.test(p))[0];
+    const cleaned = cleanOriginalTitleCandidate(first, englishTitle);
+    if (cleaned) return cleaned;
+  }
+
+  return '';
+}
+
+// Fetch original/native language title from Wikipedia for any non-English movie, show, or anime
+async function fetchOriginalTitleFromWikipedia(title, year = '', mediaType = 'movie') {
+  if (!title) return '';
+  try {
+    const suffix = mediaType === 'anime' ? ' anime' : mediaType === 'show' ? ' TV series' : ' film';
+    const q = year ? `${title} ${year}${suffix}` : `${title}${suffix}`;
+    const searchUrl = `https://en.wikipedia.org/w/api.php?action=query&list=search&srsearch=${encodeURIComponent(q)}&format=json&origin=*&srlimit=2`;
+    const searchRes = await fetch(searchUrl);
+    if (!searchRes.ok) return '';
+    const searchJson = await searchRes.json();
+    const top = searchJson?.query?.search?.[0];
+    if (!top) return '';
+
+    const pageUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts|revisions&rvprop=content&rvslots=main&exintro=1&explaintext=1&titles=${encodeURIComponent(top.title)}&format=json&origin=*`;
+    const pageRes = await fetch(pageUrl);
+    if (!pageRes.ok) return '';
+    const pageJson = await pageRes.json();
+    const page = Object.values(pageJson?.query?.pages || {})[0];
+    if (!page || page.missing) return '';
+
+    const extract = page.extract || '';
+    const wikitext = page.revisions?.[0]?.slots?.main?.['*'] || '';
+    return extractOriginalTitleFromWiki(wikitext, extract, title);
+  } catch {
+    return '';
+  }
+}
+
 // 5. Wikipedia MediaWiki API — 100% CORS enabled universal fallback
 async function fetchWikipedia(query, mediaType = 'auto') {
   try {
@@ -648,9 +741,11 @@ async function fetchWikipedia(query, mediaType = 'auto') {
     }
 
     const cleanTitle = top.title.replace(/\s*\((?:film|movie|\d{4} film|TV series|anime)\)\s*$/i, '').trim();
+    const originalTitle = extractOriginalTitleFromWiki(wikitext, extract, cleanTitle);
 
     return {
       title: cleanTitle,
+      originalTitle,
       year,
       director: director || 'Unknown Director',
       directorLabel: mediaType === 'show' ? 'CREATED BY' : 'DIRECTED BY',
@@ -681,47 +776,52 @@ async function lookupMediaInfo(rawInput, mediaType = 'auto') {
 
   if (!query) return null;
 
+  let result = null;
+
   // 1. Anime -> fetch live from MyAnimeList (Jikan API) first
   if (mediaType === 'anime') {
-    const anime = await fetchJikanAnime(query);
-    if (anime) return anime;
-    const curatedAnime = findCurated(query, 'anime');
-    if (curatedAnime) return curatedAnime;
+    result = await fetchJikanAnime(query);
+    if (!result) result = findCurated(query, 'anime');
   }
 
   // 2. Movie / Auto / pasted Letterboxd URL -> try live Letterboxd proxy first
-  if (mediaType === 'auto' || mediaType === 'movie' || parsedFromUrl) {
-    const liveLb = await tryLocalLetterboxdProxy(parsedFromUrl ? trimmed : query);
-    if (liveLb) return liveLb;
+  if (!result && (mediaType === 'auto' || mediaType === 'movie' || parsedFromUrl)) {
+    result = await tryLocalLetterboxdProxy(parsedFromUrl ? trimmed : query);
   }
 
   // 3. Check curated instant Letterboxd catalog as fallback
-  const curated = findCurated(query, mediaType);
-  if (curated) return curated;
+  if (!result) {
+    result = findCurated(query, mediaType);
+  }
 
   // 4. Live CORS APIs based on mediaType
-  if (mediaType === 'show') {
-    const show = await fetchTVMazeShow(query);
-    if (show) return show;
-  } else if (mediaType !== 'anime') {
-    // Movie or Auto: try iTunes first
-    const movie = await fetchiTunesMovie(query);
-    if (movie) return movie;
-    if (mediaType === 'auto') {
-      const anime = await fetchJikanAnime(query);
-      if (anime) return anime;
-      const show = await fetchTVMazeShow(query);
-      if (show) return show;
+  if (!result && mediaType === 'show') {
+    result = await fetchTVMazeShow(query);
+  } else if (!result && mediaType !== 'anime') {
+    result = await fetchiTunesMovie(query);
+    if (!result && mediaType === 'auto') {
+      result = await fetchJikanAnime(query);
+      if (!result) result = await fetchTVMazeShow(query);
     }
   }
 
-  // 4. Universal Wikipedia fallback
-  const wiki = await fetchWikipedia(query, mediaType);
-  if (wiki) return wiki;
+  // 5. Universal Wikipedia fallback
+  if (!result) {
+    result = await fetchWikipedia(query, mediaType);
+  }
 
-  // 5. Graceful editable placeholder so the poster still builds immediately
+  // 6. Enrich non-English movies/shows/anime with native-language title from Wikipedia if missing
+  if (result && !result.originalTitle && result.title) {
+    const native = await fetchOriginalTitleFromWikipedia(result.title, result.year, result.mediaType || mediaType);
+    if (native) result.originalTitle = native;
+  }
+
+  if (result) return result;
+
+  // 7. Graceful editable placeholder so the poster still builds immediately
   return {
     title: query,
+    originalTitle: '',
     year: '',
     director: '',
     directorLabel: mediaType === 'show' ? 'CREATED BY' : 'DIRECTED BY',
