@@ -428,6 +428,55 @@ async function renderPosterToCanvas(canvas, state) {
     ctx.restore();
 
     textStartY = stripTop + barThickness * 2 + imgH + Math.round(height * (isSquare ? 0.04 : 0.05));
+  } else if (layout === 'criterion') {
+    // Classic Criterion / Art-House double hairline gallery poster
+    const outerInset = Math.round(Math.min(width, height) * 0.036);
+    const innerInset = outerInset + Math.round(Math.min(width, height) * 0.012);
+
+    ctx.save();
+    ctx.strokeStyle = subtleLine;
+    ctx.lineWidth = Math.max(1.5, 2 * vScale);
+    ctx.strokeRect(outerInset, outerInset, width - outerInset * 2, height - outerInset * 2);
+    ctx.globalAlpha = 0.55;
+    ctx.lineWidth = Math.max(1, 1.2 * vScale);
+    ctx.strokeRect(innerInset, innerInset, width - innerInset * 2, height - innerInset * 2);
+    ctx.restore();
+
+    const topBarY = innerInset + Math.round(height * (isSquare ? 0.028 : 0.026));
+    if (showColorBar && paletteColors.length >= 2) {
+      drawTopPaletteBar(topBarY);
+    }
+
+    const imgX = innerInset + Math.round(width * 0.045);
+    const imgW = width - imgX * 2;
+    const imgTop = innerInset + Math.round(height * (showColorBar && paletteColors.length >= 2 ? 0.062 : 0.032));
+    const imgH = Math.round(height * (isSquare ? 0.44 : isPortrait45 ? 0.49 : 0.53));
+
+    ctx.save();
+    ctx.shadowColor = 'rgba(0, 0, 0, 0.34)';
+    ctx.shadowBlur = Math.round(36 * scale);
+    ctx.shadowOffsetY = Math.round(14 * scale);
+    ctx.fillStyle = '#0D1014';
+    ctx.fillRect(imgX, imgTop, imgW, imgH);
+    ctx.restore();
+
+    ctx.save();
+    ctx.beginPath();
+    ctx.rect(imgX, imgTop, imgW, imgH);
+    ctx.clip();
+    if (image) {
+      drawImageCover(ctx, image, imgX, imgTop, imgW, imgH, focusY, focusX, zoom);
+    }
+    ctx.restore();
+
+    // Subtle crisp border hugging the artwork
+    ctx.save();
+    ctx.strokeStyle = isDarkBg ? 'rgba(255,255,255,0.18)' : 'rgba(0,0,0,0.16)';
+    ctx.lineWidth = Math.max(1, 1.5 * vScale);
+    ctx.strokeRect(imgX, imgTop, imgW, imgH);
+    ctx.restore();
+
+    textStartY = imgTop + imgH + Math.round(height * (isSquare ? 0.034 : 0.042));
   }
 
   // Reserve dedicated bottom zone for the AKSHAY PATGAR watermark so NOTHING ever overlaps it
