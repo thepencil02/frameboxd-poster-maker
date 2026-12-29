@@ -46,6 +46,25 @@
         <input id="fileInput" type="file" accept="image/*" hidden />
       </div>
 
+      <div class="link-import-divider"><span>OR</span></div>
+
+      <div class="link-import-box">
+        <div class="search-row">
+          <input
+            id="uploadLinkInput"
+            type="url"
+            placeholder="Paste Instagram, X/Twitter, Pinterest, or image URL…"
+            autocomplete="off"
+          />
+          <button id="uploadLinkBtn" type="button" class="btn btn-primary btn-sm" style="height:40px; padding:0 16px; white-space:nowrap;">
+            Get Image
+          </button>
+        </div>
+        <p id="uploadLinkNote" class="link-import-note">
+          Supports public posts from Instagram, X (Twitter), Pinterest, pin.it, and direct image links.
+        </p>
+      </div>
+
       <div class="flow-steps">
         <div class="flow-step">
           <strong>1. Upload a scene</strong>
@@ -136,6 +155,11 @@
         <div class="lb-link-row">
           <a id="letterboxdLink" href="https://letterboxd.com/" target="_blank" rel="noopener noreferrer">Open on Letterboxd ↗</a>
           <button id="swapImageBtn" type="button" class="btn btn-ghost btn-sm">Replace Image</button>
+        </div>
+
+        <div class="search-row" style="margin-top:8px;">
+          <input id="sidebarImageLinkInput" type="url" placeholder="Swap image from Insta / X / Pinterest link" />
+          <button id="sidebarImageLinkBtn" type="button" class="btn btn-ghost btn-sm" style="height:38px; padding:0 12px; white-space:nowrap;">Get</button>
         </div>
       </div>
 
