@@ -131,6 +131,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'Parasite',
+    originalTitle: '기생충',
     year: '2019',
     director: 'Bong Joon-ho',
     directorLabel: 'DIRECTED BY',
@@ -142,6 +143,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'In the Mood for Love',
+    originalTitle: '花樣年華',
     year: '2000',
     director: 'Wong Kar-wai',
     directorLabel: 'DIRECTED BY',
@@ -153,6 +155,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'Spirited Away',
+    originalTitle: '千と千尋の神隠し',
     year: '2001',
     director: 'Hayao Miyazaki',
     directorLabel: 'DIRECTED BY',
@@ -164,6 +167,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'Your Name.',
+    originalTitle: '君の名は。',
     year: '2016',
     director: 'Makoto Shinkai',
     directorLabel: 'DIRECTED BY',
@@ -175,6 +179,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'Akira',
+    originalTitle: 'アキラ',
     year: '1988',
     director: 'Katsuhiro Otomo',
     directorLabel: 'DIRECTED BY',
@@ -186,6 +191,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'Cowboy Bebop',
+    originalTitle: 'カウボーイビバップ',
     year: '1998',
     director: 'Shinichiro Watanabe',
     directorLabel: 'DIRECTED BY',
@@ -197,6 +203,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'Neon Genesis Evangelion',
+    originalTitle: '新世紀エヴァンゲリオン',
     year: '1995',
     director: 'Hideaki Anno',
     directorLabel: 'DIRECTED BY',
@@ -208,6 +215,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'Attack on Titan',
+    originalTitle: '進撃の巨人',
     year: '2013',
     director: 'Tetsuro Araki',
     directorLabel: 'DIRECTED BY',
@@ -373,6 +381,7 @@ const CURATED_CATALOG = [
   },
   {
     title: 'Oldboy',
+    originalTitle: '올드보이',
     year: '2003',
     director: 'Park Chan-wook',
     directorLabel: 'DIRECTED BY',
@@ -445,6 +454,7 @@ async function tryLocalLetterboxdProxy(query) {
     if (data && data.title) {
       return {
         title: data.title,
+        originalTitle: data.originalTitle || '',
         year: data.year || '',
         director: data.director || '',
         directorLabel: 'DIRECTED BY',
@@ -496,6 +506,8 @@ async function fetchJikanAnime(query) {
     }
 
     const title = item.title_english || item.title;
+    const rawOriginal = item.title_japanese || (item.title && item.title.toLowerCase() !== title.toLowerCase() ? item.title : '');
+    const originalTitle = rawOriginal && rawOriginal.toLowerCase().trim() !== title.toLowerCase().trim() ? rawOriginal.trim() : '';
     const year = item.year ? String(item.year) : item.aired?.prop?.from?.year ? String(item.aired.prop.from.year) : '';
     const genres = [
       'Anime',
@@ -505,6 +517,7 @@ async function fetchJikanAnime(query) {
 
     return {
       title,
+      originalTitle,
       year,
       director: director || 'Unknown Director',
       directorLabel: director === item.studios?.[0]?.name ? 'STUDIO' : 'DIRECTED BY',
