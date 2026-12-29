@@ -26,6 +26,7 @@
     imageUrl: '',
     mediaType: 'auto',
     title: '',
+    originalTitle: '',
     year: '',
     director: '',
     directorLabel: 'DIRECTED BY',
@@ -43,12 +44,80 @@
     gradientStyle: 'linear',
     gradientAngle: 155,
     layout: 'framed',
+    zoom: 1,
+    focusX: 0.5,
     focusY: 0.5,
     grain: true,
     showColorBar: true,
+    feedbackEnabled: true,
     width: 1200,
     height: 1800
   };
+
+  // Subtle Web Audio API UI sounds + Android haptics
+  let audioCtx = null;
+  function playFeedback(kind = 'tap') {
+    if (!state.feedbackEnabled) return;
+    // Haptic vibration (Android Chrome / APK WebView)
+    if (navigator.vibrate) {
+      try {
+        if (kind === 'success') navigator.vibrate([12, 30, 18]);
+        else if (kind === 'download') navigator.vibrate([16, 24, 24]);
+        else if (kind === 'switch') navigator.vibrate(10);
+        else navigator.vibrate(8);
+      } catch {
+        // ignore unsupported vibrate
+      }
+    }
+    // Synthesized soft UI sound
+    try {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      if (!AC) return;
+      if (!audioCtx) audioCtx = new AC();
+      if (audioCtx.state === 'suspended') audioCtx.resume().catch(() => {});
+
+      const now = audioCtx.currentTime;
+      const osc = audioCtx.createOscillator();
+      const gain = audioCtx.createGain();
+      osc.connect(gain);
+      gain.connect(audioCtx.destination);
+
+      if (kind === 'success') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.08);
+        gain.gain.setValueAtTime(0.055, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
+        osc.start(now);
+        osc.stop(now + 0.23);
+      } else if (kind === 'download') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(440, now);
+        osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
+        osc.start(now);
+        osc.stop(now + 0.27);
+      } else if (kind === 'switch') {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(340, now);
+        osc.frequency.exponentialRampToValueAtTime(460, now + 0.045);
+        gain.gain.setValueAtTime(0.032, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+        osc.start(now);
+        osc.stop(now + 0.065);
+      } else {
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(300, now);
+        gain.gain.setValueAtTime(0.025, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
+        osc.start(now);
+        osc.stop(now + 0.05);
+      }
+    } catch {
+      // ignore blocked audio
+    }
+  }
 
   // DOM helpers
   const $ = (id) => document.getElementById(id);
@@ -57,11 +126,6 @@
     uploadStage: $('uploadStage'),
     dropzone: $('dropzone'),
     fileInput: $('fileInput'),
-    uploadLinkInput: $('uploadLinkInput'),
-    uploadLinkBtn: $('uploadLinkBtn'),
-    uploadLinkNote: $('uploadLinkNote'),
-    sidebarImageLinkInput: $('sidebarImageLinkInput'),
-    sidebarImageLinkBtn: $('sidebarImageLinkBtn'),
     promptModal: $('promptModal'),
     modalThumb: $('modalThumb'),
     modalTitleInput: $('modalTitleInput'),
@@ -83,6 +147,7 @@
     sourceBadge: $('sourceBadge'),
     letterboxdLink: $('letterboxdLink'),
     titleField: $('titleField'),
+    originalTitleField: $('originalTitleField'),
     yearField: $('yearField'),
     directorField: $('directorField'),
     directorLabelSelect: $('directorLabelSelect'),
@@ -102,11 +167,16 @@
     angleSlider: $('angleSlider'),
     angleVal: $('angleVal'),
     layoutTabs: $('layoutTabs'),
+    zoomSlider: $('zoomSlider'),
+    zoomVal: $('zoomVal'),
+    focusXSlider: $('focusXSlider'),
+    focusXVal: $('focusXVal'),
     focusYSlider: $('focusYSlider'),
     focusYVal: $('focusYVal'),
     aspectSelect: $('aspectSelect'),
     grainToggle: $('grainToggle'),
     barToggle: $('barToggle'),
+    feedbackToggle: $('feedbackToggle'),
     downloadBtn: $('downloadBtn'),
     posterCanvas: $('posterCanvas'),
     sizeMeta: $('sizeMeta'),
@@ -202,6 +272,7 @@
       height: state.height,
       image: state.image,
       title: state.title,
+      originalTitle: state.originalTitle,
       year: state.year,
       director: state.director,
       directorLabel: state.directorLabel,
@@ -211,6 +282,8 @@
       gradientStyle: state.gradientStyle,
       gradientAngle: state.gradientAngle,
       layout: state.layout,
+      zoom: state.zoom,
+      focusX: state.focusX,
       focusY: state.focusY,
       grain: state.grain,
       showColorBar: state.showColorBar
@@ -249,6 +322,7 @@
   function populateTextFields() {
     els.lookupInput.value = state.title;
     els.titleField.value = state.title;
+    if (els.originalTitleField) els.originalTitleField.value = state.originalTitle || '';
     els.yearField.value = state.year;
     els.directorField.value = state.director;
     els.directorLabelSelect.value = state.directorLabel;
@@ -429,6 +503,7 @@
       const [info] = await Promise.all([lookupMediaInfo(query, state.mediaType), minAnimDelay]);
       if (info) {
         state.title = info.title || query;
+        state.originalTitle = info.originalTitle || '';
         state.year = info.year || '';
         state.director = info.director || '';
         state.directorLabel = info.directorLabel || 'DIRECTED BY';
@@ -458,6 +533,7 @@
         els.posterCanvas.classList.remove('poster-pop');
         void els.posterCanvas.offsetWidth;
         els.posterCanvas.classList.add('poster-pop');
+        playFeedback('success');
 
         showToast(
           info.source === 'Manual Entry'
@@ -551,31 +627,7 @@
 
     // Replace image button
     if (els.changeImageTopBtn) els.changeImageTopBtn.addEventListener('click', () => els.fileInput.click());
-    els.swapImageBtn.addEventListener('click', () => els.fileInput.click());
-
-    // Social media / direct image link import (upload stage & studio sidebar)
-    if (els.uploadLinkBtn && els.uploadLinkInput) {
-      els.uploadLinkBtn.addEventListener('click', () =>
-        importImageFromLink(els.uploadLinkInput.value, els.uploadLinkBtn, els.uploadLinkInput)
-      );
-      els.uploadLinkInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          importImageFromLink(els.uploadLinkInput.value, els.uploadLinkBtn, els.uploadLinkInput);
-        }
-      });
-    }
-    if (els.sidebarImageLinkBtn && els.sidebarImageLinkInput) {
-      els.sidebarImageLinkBtn.addEventListener('click', () =>
-        importImageFromLink(els.sidebarImageLinkInput.value, els.sidebarImageLinkBtn, els.sidebarImageLinkInput)
-      );
-      els.sidebarImageLinkInput.addEventListener('keydown', (e) => {
-        if (e.key === 'Enter') {
-          e.preventDefault();
-          importImageFromLink(els.sidebarImageLinkInput.value, els.sidebarImageLinkBtn, els.sidebarImageLinkInput);
-        }
-      });
-    }
+    els.swapImageBtn.addEventListener('click', () => { playFeedback('tap'); els.fileInput.click(); });
 
     // Media type pills (modal & sidebar stay synced)
     [els.modalTypePills, els.sidebarTypePills].forEach((container) => {
@@ -619,6 +671,12 @@
       syncColorControls();
       render();
     });
+    if (els.originalTitleField) {
+      els.originalTitleField.addEventListener('input', () => {
+        state.originalTitle = els.originalTitleField.value;
+        render();
+      });
+    }
     els.yearField.addEventListener('input', () => {
       state.year = els.yearField.value;
       render();
@@ -699,6 +757,7 @@
     // Layout tabs
     els.layoutTabs.querySelectorAll('button').forEach((btn) => {
       btn.addEventListener('click', () => {
+        playFeedback('switch');
         state.layout = btn.dataset.layout;
         els.layoutTabs.querySelectorAll('button').forEach((b) =>
           b.classList.toggle('active', b === btn)
@@ -707,7 +766,23 @@
       });
     });
 
-    // Image crop Y
+    // Image Zoom & Pan controls
+    if (els.zoomSlider) {
+      els.zoomSlider.addEventListener('input', () => {
+        const v = parseInt(els.zoomSlider.value, 10);
+        state.zoom = v / 100;
+        els.zoomVal.textContent = `${v}%`;
+        render();
+      });
+    }
+    if (els.focusXSlider) {
+      els.focusXSlider.addEventListener('input', () => {
+        const v = parseInt(els.focusXSlider.value, 10);
+        state.focusX = v / 100;
+        els.focusXVal.textContent = `${v}%`;
+        render();
+      });
+    }
     els.focusYSlider.addEventListener('input', () => {
       const v = parseInt(els.focusYSlider.value, 10);
       state.focusY = v / 100;
@@ -717,6 +792,7 @@
 
     // Export aspect ratio
     els.aspectSelect.addEventListener('change', () => {
+      playFeedback('switch');
       const [w, h] = els.aspectSelect.value.split('x').map(Number);
       state.width = w;
       state.height = h;
@@ -725,16 +801,24 @@
 
     // Finishing toggles
     els.grainToggle.addEventListener('change', () => {
+      playFeedback('tap');
       state.grain = els.grainToggle.checked;
       render();
     });
     els.barToggle.addEventListener('change', () => {
+      playFeedback('tap');
       state.showColorBar = els.barToggle.checked;
       render();
     });
+    if (els.feedbackToggle) {
+      els.feedbackToggle.addEventListener('change', () => {
+        state.feedbackEnabled = els.feedbackToggle.checked;
+        if (state.feedbackEnabled) playFeedback('switch');
+      });
+    }
 
     // Downloads
-    els.downloadBtn.addEventListener('click', downloadPoster);
+    els.downloadBtn.addEventListener('click', () => { playFeedback('download'); downloadPoster(); });
     if (els.downloadTopBtn) els.downloadTopBtn.addEventListener('click', downloadPoster);
   }
 
