@@ -2,7 +2,7 @@
 <html lang="en">
 <head>
   <meta charset="UTF-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, minimum-scale=1.0, user-scalable=no, viewport-fit=cover" />
   <title>FrameBoxd — Movie, Show &amp; Anime Poster Maker</title>
   <meta name="theme-color" content="#0F1216" />
   <meta name="mobile-web-app-capable" content="yes" />
@@ -189,22 +189,43 @@
 
         <div class="segmented" id="paletteSourceTabs">
           <button type="button" data-source="image" class="active">Image Colors</button>
-          <button type="button" data-source="theme">Movie Theme</button>
+          <button type="button" data-source="random">Randomize</button>
           <button type="button" data-source="custom">Custom</button>
         </div>
 
-        <div id="paletteThemeNote" class="helper-note" style="margin-top:-4px; margin-bottom:6px;">
+        <div id="paletteThemeNote" class="helper-note" style="margin-top:-4px; margin-bottom:8px;">
           Extracted directly from your uploaded image.
         </div>
 
-        <div class="palette-row">
-          <input id="color1" type="color" class="swatch-input" value="#14181c" title="Gradient color 1" />
-          <input id="color2" type="color" class="swatch-input" value="#2b3540" title="Gradient color 2" />
-          <input id="color3" type="color" class="swatch-input" value="#6c8094" title="Gradient color 3" />
-          <button id="reverseColorsBtn" type="button" class="btn btn-ghost btn-sm" style="height:36px;" title="Reverse gradient colors">⇄</button>
-        </div>
-
         <div id="gradientPreviewBar" class="gradient-preview-bar"></div>
+
+        <div class="palette-picker-grid">
+          <label class="color-chip" for="color1" title="Pick gradient color 1">
+            <span class="color-chip-dot" id="color1Dot"></span>
+            <span class="color-chip-meta">
+              <span class="color-chip-label">Stop 1</span>
+              <span class="color-chip-hex" id="color1Hex">#14181C</span>
+            </span>
+            <input id="color1" type="color" class="color-chip-input" value="#14181c" />
+          </label>
+          <label class="color-chip" for="color2" title="Pick gradient color 2">
+            <span class="color-chip-dot" id="color2Dot"></span>
+            <span class="color-chip-meta">
+              <span class="color-chip-label">Stop 2</span>
+              <span class="color-chip-hex" id="color2Hex">#2B3540</span>
+            </span>
+            <input id="color2" type="color" class="color-chip-input" value="#2b3540" />
+          </label>
+          <label class="color-chip" for="color3" title="Pick gradient color 3">
+            <span class="color-chip-dot" id="color3Dot"></span>
+            <span class="color-chip-meta">
+              <span class="color-chip-label">Stop 3</span>
+              <span class="color-chip-hex" id="color3Hex">#6C8094</span>
+            </span>
+            <input id="color3" type="color" class="color-chip-input" value="#6c8094" />
+          </label>
+          <button id="reverseColorsBtn" type="button" class="btn btn-ghost color-reverse-btn" title="Reverse gradient order">⇄</button>
+        </div>
 
         <div class="field" style="margin-top:12px; margin-bottom:8px;">
           <label>Gradient Style</label>
@@ -267,10 +288,6 @@
         <label class="toggle-row">
           <span>Show color palette bar</span>
           <input id="barToggle" type="checkbox" checked />
-        </label>
-        <label class="toggle-row">
-          <span>UI sounds &amp; haptics</span>
-          <input id="feedbackToggle" type="checkbox" checked />
         </label>
       </div>
 
