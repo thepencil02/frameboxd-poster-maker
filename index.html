@@ -9,8 +9,8 @@
   <meta name="apple-mobile-web-app-capable" content="yes" />
   <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent" />
   <link rel="manifest" href="manifest.json" />
-  <link rel="icon" type="image/png" sizes="192x192" href="icon-192.png" />
-  <link rel="icon" type="image/png" sizes="512x512" href="icon-512.png" />
+  <link rel="icon" type="image/svg+xml" href="logo.svg" />
+  <link rel="alternate icon" type="image/png" sizes="192x192" href="icon-192.png" />
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
@@ -19,7 +19,7 @@
 </head>
 <body>
   <header class="topbar topbar-minimal">
-    <img src="icon.png" alt="FrameBoxd logo" class="brand-logo" />
+    <img src="logo.svg" alt="FrameBoxd logo" class="brand-logo" />
   </header>
 
   <!-- Step 1: Upload Image -->
@@ -44,25 +44,6 @@
         <h3>Drop your image here, or click to browse</h3>
         <span>PNG, JPG, WebP — stills, screenshots, or key art</span>
         <input id="fileInput" type="file" accept="image/*" hidden />
-      </div>
-
-      <div class="link-import-divider"><span>OR</span></div>
-
-      <div class="link-import-box">
-        <div class="search-row">
-          <input
-            id="uploadLinkInput"
-            type="url"
-            placeholder="Paste Instagram, X/Twitter, Pinterest, or image URL…"
-            autocomplete="off"
-          />
-          <button id="uploadLinkBtn" type="button" class="btn btn-primary btn-sm" style="height:40px; padding:0 16px; white-space:nowrap;">
-            Get Image
-          </button>
-        </div>
-        <p id="uploadLinkNote" class="link-import-note">
-          Supports public posts from Instagram, X (Twitter), Pinterest, pin.it, and direct image links.
-        </p>
       </div>
 
       <div class="flow-steps">
@@ -156,11 +137,6 @@
           <a id="letterboxdLink" href="https://letterboxd.com/" target="_blank" rel="noopener noreferrer">Open on Letterboxd ↗</a>
           <button id="swapImageBtn" type="button" class="btn btn-ghost btn-sm">Replace Image</button>
         </div>
-
-        <div class="search-row" style="margin-top:8px;">
-          <input id="sidebarImageLinkInput" type="url" placeholder="Swap image from Insta / X / Pinterest link" />
-          <button id="sidebarImageLinkBtn" type="button" class="btn btn-ghost btn-sm" style="height:38px; padding:0 12px; white-space:nowrap;">Get</button>
-        </div>
       </div>
 
       <!-- Poster Details -->
@@ -169,6 +145,10 @@
         <div class="field">
           <label for="titleField">Title</label>
           <input id="titleField" type="text" placeholder="Movie / Show / Anime Title" />
+        </div>
+        <div class="field">
+          <label for="originalTitleField">Original Title <span style="opacity:0.65; font-weight:400;">(optional)</span></label>
+          <input id="originalTitleField" type="text" placeholder="e.g. 기생충, 千と千尋の神隠し, 花樣年華" />
         </div>
         <div class="two-col">
           <div class="field">
@@ -245,14 +225,28 @@
       <!-- Layout & Finishing -->
       <div class="section">
         <div class="section-title"><span>Layout &amp; Finish</span></div>
-        <div class="segmented" id="layoutTabs">
+        <div class="layout-grid" id="layoutTabs">
           <button type="button" data-layout="framed" class="active">Framed</button>
           <button type="button" data-layout="fade">Fade</button>
           <button type="button" data-layout="editorial">Editorial</button>
+          <button type="button" data-layout="polaroid">Polaroid</button>
+          <button type="button" data-layout="noirstrip">Noir Strip</button>
         </div>
 
         <div class="range-row">
-          <span style="font-size:12px; color:var(--text-muted); min-width:44px;">Crop Y</span>
+          <span style="font-size:12px; color:var(--text-muted); min-width:46px;">Zoom</span>
+          <input id="zoomSlider" type="range" min="100" max="250" value="100" />
+          <span id="zoomVal" class="range-val">100%</span>
+        </div>
+
+        <div class="range-row">
+          <span style="font-size:12px; color:var(--text-muted); min-width:46px;">Pan X</span>
+          <input id="focusXSlider" type="range" min="0" max="100" value="50" />
+          <span id="focusXVal" class="range-val">50%</span>
+        </div>
+
+        <div class="range-row">
+          <span style="font-size:12px; color:var(--text-muted); min-width:46px;">Pan Y</span>
           <input id="focusYSlider" type="range" min="0" max="100" value="50" />
           <span id="focusYVal" class="range-val">50%</span>
         </div>
@@ -273,6 +267,10 @@
         <label class="toggle-row">
           <span>Show color palette bar</span>
           <input id="barToggle" type="checkbox" checked />
+        </label>
+        <label class="toggle-row">
+          <span>UI sounds &amp; haptics</span>
+          <input id="feedbackToggle" type="checkbox" checked />
         </label>
       </div>
 
