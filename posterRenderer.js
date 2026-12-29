@@ -330,7 +330,7 @@ async function renderPosterToCanvas(canvas, state) {
     ctx.fillRect(0, imgH - 2, width, height - imgH + 2);
 
     textStartY = Math.round(height * (isSquare ? 0.56 : isPortrait45 ? 0.60 : 0.635));
-  } else {
+  } else if (layout === 'editorial') {
     // Minimalist Editorial (A24 / Criterion vibe)
     const inset = Math.round(Math.min(width, height) * 0.05);
     ctx.save();
