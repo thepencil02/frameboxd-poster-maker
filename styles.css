@@ -201,7 +201,18 @@ body {
   margin: 0 auto 30px;
 }
 
+.sr-file-input {
+  position: fixed;
+  top: -9999px;
+  left: -9999px;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
+}
+
 .dropzone {
+  display: block;
   border: 1.5px dashed rgba(255, 255, 255, 0.22);
   background: rgba(22, 27, 33, 0.72);
   border-radius: 20px;
