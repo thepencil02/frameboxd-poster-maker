@@ -86,6 +86,12 @@ jobs:
                   '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <application',
                   1
               )
+          if "android.permission.READ_MEDIA_IMAGES" not in txt:
+              txt = txt.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.READ_MEDIA_IMAGES" />\n    <uses-permission android:name="android.permission.READ_EXTERNAL_STORAGE" android:maxSdkVersion="32" />\n    <application',
+                  1
+              )
           manifest_path.write_text(txt)
 
           # Write MainActivity.java with native MediaStore Gallery save + Share bridge
