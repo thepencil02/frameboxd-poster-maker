@@ -36,10 +36,9 @@
     source: 'Ready',
     fontId: 'cinzel',
     fontReason: 'Auto-matched to your title',
-    paletteSource: 'image', // 'image' | 'theme' | 'custom'
+    paletteSource: 'image', // 'image' | 'random' | 'custom'
     imagePalette: ['#14181c', '#2b3540', '#6c8094'],
-    themePalette: ['#14181c', '#2b3540', '#6c8094'],
-    themePaletteLabel: 'Classic Letterboxd theme',
+    randomPalette: ['#111528', '#3c2e68', '#d9789c'],
     customPalette: ['#14181c', '#2b3540', '#6c8094'],
     gradientStyle: 'linear',
     gradientAngle: 155,
@@ -49,27 +48,58 @@
     focusY: 0.5,
     grain: true,
     showColorBar: true,
-    feedbackEnabled: true,
     width: 1200,
     height: 1800
   };
 
-  // Subtle Web Audio API UI sounds + Android haptics
+  // Curated harmonious cinema palettes for Randomize
+  const RANDOM_GRADIENT_PRESETS = [
+    ['#0b132b', '#1c2541', '#5bc0be'],
+    ['#1b130b', '#6a3f1b', '#c98a42'],
+    ['#130b2e', '#5a2d7c', '#e07aa4'],
+    ['#0d1614', '#223a32', '#90a88d'],
+    ['#1e090c', '#7d1924', '#d49a4a'],
+    ['#0f1921', '#b85118', '#f28b30'],
+    ['#0b0f26', '#2b1f4a', '#f0539c'],
+    ['#050d07', '#0e3b1d', '#2ef06e'],
+    ['#14181c', '#2d4059', '#ea5455'],
+    ['#1a1423', '#684756', '#ab8476'],
+    ['#081c15', '#1b4332', '#74c69d'],
+    ['#231942', '#5e548e', '#e0b1cb'],
+    ['#10002b', '#3c096c', '#9d4edd'],
+    ['#1b263b', '#415a77', '#e0e1dd'],
+    ['#1f0c18', '#6b2446', '#d97b8a'],
+    ['#140c0a', '#5c2218', '#d46a34']
+  ];
+  let lastRandomIdx = -1;
+
+  function generateRandomPalette() {
+    let idx = Math.floor(Math.random() * RANDOM_GRADIENT_PRESETS.length);
+    if (idx === lastRandomIdx) idx = (idx + 1) % RANDOM_GRADIENT_PRESETS.length;
+    lastRandomIdx = idx;
+    return RANDOM_GRADIENT_PRESETS[idx].slice();
+  }
+
+  // Global touch haptics (whole app) + sound chimes ONLY on image upload & download
   let audioCtx = null;
-  function playFeedback(kind = 'tap') {
-    if (!state.feedbackEnabled) return;
-    // Haptic vibration (Android Chrome / APK WebView)
-    if (navigator.vibrate) {
-      try {
-        if (kind === 'success') navigator.vibrate([12, 30, 18]);
-        else if (kind === 'download') navigator.vibrate([16, 24, 24]);
-        else if (kind === 'switch') navigator.vibrate(10);
-        else navigator.vibrate(8);
-      } catch {
-        // ignore unsupported vibrate
-      }
+  function triggerHaptic(pattern = 10) {
+    if (!navigator.vibrate) return;
+    try {
+      navigator.vibrate(pattern);
+    } catch {
+      // ignore unsupported vibrate
     }
-    // Synthesized soft UI sound
+  }
+
+  function playFeedback(kind) {
+    if (kind === 'upload') {
+      triggerHaptic([14, 28, 18]);
+    } else if (kind === 'download') {
+      triggerHaptic([18, 26, 26]);
+    } else {
+      return;
+    }
+
     try {
       const AC = window.AudioContext || window.webkitAudioContext;
       if (!AC) return;
@@ -82,37 +112,23 @@
       osc.connect(gain);
       gain.connect(audioCtx.destination);
 
-      if (kind === 'success') {
+      if (kind === 'upload') {
         osc.type = 'sine';
-        osc.frequency.setValueAtTime(523.25, now);
-        osc.frequency.exponentialRampToValueAtTime(659.25, now + 0.08);
+        osc.frequency.setValueAtTime(392, now);
+        osc.frequency.exponentialRampToValueAtTime(587.33, now + 0.11);
         gain.gain.setValueAtTime(0.055, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.22);
-        osc.start(now);
-        osc.stop(now + 0.23);
-      } else if (kind === 'download') {
-        osc.type = 'triangle';
-        osc.frequency.setValueAtTime(440, now);
-        osc.frequency.exponentialRampToValueAtTime(880, now + 0.14);
-        gain.gain.setValueAtTime(0.06, now);
         gain.gain.exponentialRampToValueAtTime(0.001, now + 0.26);
         osc.start(now);
         osc.stop(now + 0.27);
-      } else if (kind === 'switch') {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(340, now);
-        osc.frequency.exponentialRampToValueAtTime(460, now + 0.045);
-        gain.gain.setValueAtTime(0.032, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.06);
+      } else if (kind === 'download') {
+        osc.type = 'triangle';
+        osc.frequency.setValueAtTime(523.25, now);
+        osc.frequency.exponentialRampToValueAtTime(783.99, now + 0.1);
+        osc.frequency.exponentialRampToValueAtTime(1046.5, now + 0.2);
+        gain.gain.setValueAtTime(0.06, now);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.34);
         osc.start(now);
-        osc.stop(now + 0.065);
-      } else {
-        osc.type = 'sine';
-        osc.frequency.setValueAtTime(300, now);
-        gain.gain.setValueAtTime(0.025, now);
-        gain.gain.exponentialRampToValueAtTime(0.001, now + 0.045);
-        osc.start(now);
-        osc.stop(now + 0.05);
+        osc.stop(now + 0.35);
       }
     } catch {
       // ignore blocked audio
@@ -160,6 +176,12 @@
     color1: $('color1'),
     color2: $('color2'),
     color3: $('color3'),
+    color1Dot: $('color1Dot'),
+    color2Dot: $('color2Dot'),
+    color3Dot: $('color3Dot'),
+    color1Hex: $('color1Hex'),
+    color2Hex: $('color2Hex'),
+    color3Hex: $('color3Hex'),
     reverseColorsBtn: $('reverseColorsBtn'),
     gradientPreviewBar: $('gradientPreviewBar'),
     gradientStyleTabs: $('gradientStyleTabs'),
@@ -176,7 +198,6 @@
     aspectSelect: $('aspectSelect'),
     grainToggle: $('grainToggle'),
     barToggle: $('barToggle'),
-    feedbackToggle: $('feedbackToggle'),
     downloadBtn: $('downloadBtn'),
     posterCanvas: $('posterCanvas'),
     sizeMeta: $('sizeMeta'),
@@ -195,13 +216,13 @@
 
   function getActivePalette() {
     if (state.paletteSource === 'image') return state.imagePalette.slice(0, 3);
-    if (state.paletteSource === 'theme') return state.themePalette.slice(0, 3);
+    if (state.paletteSource === 'random') return state.randomPalette.slice(0, 3);
     return state.customPalette.slice(0, 3);
   }
 
   function setActivePalette(cols) {
     if (state.paletteSource === 'image') state.imagePalette = cols.slice();
-    else if (state.paletteSource === 'theme') state.themePalette = cols.slice();
+    else if (state.paletteSource === 'random') state.randomPalette = cols.slice();
     else state.customPalette = cols.slice();
   }
 
@@ -223,9 +244,20 @@
 
   function syncColorControls() {
     const cols = getActivePalette();
-    els.color1.value = normalizeHex(cols[0]);
-    els.color2.value = normalizeHex(cols[1] || cols[0]);
-    els.color3.value = normalizeHex(cols[2] || cols[1] || cols[0]);
+    const h1 = normalizeHex(cols[0]);
+    const h2 = normalizeHex(cols[1] || cols[0]);
+    const h3 = normalizeHex(cols[2] || cols[1] || cols[0]);
+
+    els.color1.value = h1;
+    els.color2.value = h2;
+    els.color3.value = h3;
+    if (els.color1Dot) els.color1Dot.style.background = h1;
+    if (els.color2Dot) els.color2Dot.style.background = h2;
+    if (els.color3Dot) els.color3Dot.style.background = h3;
+    if (els.color1Hex) els.color1Hex.textContent = h1.toUpperCase();
+    if (els.color2Hex) els.color2Hex.textContent = h2.toUpperCase();
+    if (els.color3Hex) els.color3Hex.textContent = h3.toUpperCase();
+
     els.gradientPreviewBar.style.background = buildCssGradient(
       cols,
       state.gradientStyle,
@@ -240,11 +272,11 @@
     if (state.paletteSource === 'image') {
       els.paletteThemeNote.textContent = 'Extracted directly from your uploaded image.';
       els.paletteMeta.textContent = 'Image Gradient';
-    } else if (state.paletteSource === 'theme') {
-      els.paletteThemeNote.textContent = state.themePaletteLabel;
-      els.paletteMeta.textContent = 'Movie Theme Gradient';
+    } else if (state.paletteSource === 'random') {
+      els.paletteThemeNote.textContent = 'Tap Randomize again for a fresh cinema gradient.';
+      els.paletteMeta.textContent = 'Randomized Gradient';
     } else {
-      els.paletteThemeNote.textContent = 'Custom gradient colors — pick any swatches below.';
+      els.paletteThemeNote.textContent = 'Tap any color stop below to fine-tune.';
       els.paletteMeta.textContent = 'Custom Gradient';
     }
   }
@@ -340,6 +372,7 @@
       state.customPalette = extracted.slice(0, 3);
 
       // Show Step 2 modal asking for the movie / show / anime name
+      playFeedback('upload');
       els.modalThumb.src = dataUrl;
       els.modalTitleInput.value = state.title || '';
       els.promptModal.classList.remove('hidden');
@@ -608,9 +641,12 @@
       showToast('Matched font to title aesthetic!');
     });
 
-    // Palette source choice (Image Colors vs Movie Theme vs Custom)
+    // Palette source choice (Image Colors vs Randomize vs Custom)
     els.paletteSourceTabs.querySelectorAll('button').forEach((btn) => {
       btn.addEventListener('click', () => {
+        if (btn.dataset.source === 'random') {
+          state.randomPalette = generateRandomPalette();
+        }
         state.paletteSource = btn.dataset.source;
         syncColorControls();
         render();
@@ -702,24 +738,26 @@
 
     // Finishing toggles
     els.grainToggle.addEventListener('change', () => {
-      playFeedback('tap');
       state.grain = els.grainToggle.checked;
       render();
     });
     els.barToggle.addEventListener('change', () => {
-      playFeedback('tap');
       state.showColorBar = els.barToggle.checked;
       render();
     });
-    if (els.feedbackToggle) {
-      els.feedbackToggle.addEventListener('change', () => {
-        state.feedbackEnabled = els.feedbackToggle.checked;
-        if (state.feedbackEnabled) playFeedback('switch');
-      });
-    }
 
-    // Downloads
-    els.downloadBtn.addEventListener('click', () => { playFeedback('download'); downloadPoster(); });
+    // Global subtle touch haptics across the whole app
+    document.addEventListener('pointerdown', (e) => {
+      if (e.target.closest('button, .pill, .dropzone, .color-chip, .toggle-row, select, input[type="checkbox"]')) {
+        triggerHaptic(10);
+      }
+    }, { passive: true });
+
+    // Downloads (with completion sound & haptic)
+    els.downloadBtn.addEventListener('click', () => {
+      playFeedback('download');
+      downloadPoster();
+    });
     if (els.downloadTopBtn) els.downloadTopBtn.addEventListener('click', downloadPoster);
   }
 
