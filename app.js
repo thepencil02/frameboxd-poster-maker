@@ -479,6 +479,8 @@
     els.modalSubmitLabel.innerHTML = '<span class="spinner"></span> Searching…';
     els.lookupBtn.disabled = true;
     els.lookupBtn.textContent = '…';
+    if (els.modalSuggestions) els.modalSuggestions.classList.add('hidden');
+    if (els.sidebarSuggestions) els.sidebarSuggestions.classList.add('hidden');
 
     // Show smooth cinematic searching animation
     if (els.modalSearchLoader) {
@@ -534,11 +536,9 @@
         els.posterCanvas.classList.add('poster-pop');
         playFeedback('success');
 
-        showToast(
-          info.source === 'Manual Entry'
-            ? 'No exact match found — edit details directly!'
-            : `Loaded from ${info.source}`
-        );
+        if (info.source === 'Manual Entry') {
+          showToast('No exact match found — edit details directly!');
+        }
       }
     } finally {
       if (els.modalSearchLoader) els.modalSearchLoader.classList.add('hidden');
