@@ -90,6 +90,7 @@
   let audioCtx = null;
   function triggerHaptic(pattern = 10) {
     if (!navigator.vibrate) return;
+    if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
     try {
       navigator.vibrate(pattern);
     } catch {
