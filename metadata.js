@@ -458,6 +458,11 @@ async function tryLocalLetterboxdProxy(query) {
         year: data.year || '',
         director: data.director || '',
         directorLabel: 'DIRECTED BY',
+        credits: {
+          'DIRECTED BY': data.director || '',
+          'CREATED BY': data.creator || '',
+          'STUDIO': data.studio || ''
+        },
         mediaType: 'movie',
         genres: data.genres || [],
         description: cleanDescription(data.description || ''),
@@ -481,28 +486,29 @@ async function fetchJikanAnime(query) {
     if (!item) return null;
 
     let director = '';
+    let creator = '';
+    const studioName = (item.studios || []).map((s) => s.name).filter(Boolean).slice(0, 2).join(', ');
     try {
       const staffRes = await fetch(`https://api.jikan.moe/v4/anime/${item.mal_id}/staff`);
       if (staffRes.ok) {
         const staffJson = await staffRes.json();
-        const dirEntry = (staffJson?.data || []).find((s) =>
+        const staffList = staffJson?.data || [];
+        const fmtName = (raw) =>
+          raw && raw.includes(',') ? raw.split(',').map((p) => p.trim()).reverse().join(' ') : raw || '';
+        const dirEntry = staffList.find((s) =>
           (s.positions || []).some((p) => /^director$/i.test(p.trim()))
-        ) || (staffJson?.data || []).find((s) =>
-          (s.positions || []).some((p) => /director|original creator/i.test(p))
         );
-        if (dirEntry?.person?.name) {
-          // Convert "Last, First" -> "First Last"
-          const raw = dirEntry.person.name;
-          director = raw.includes(',')
-            ? raw.split(',').map((p) => p.trim()).reverse().join(' ')
-            : raw;
-        }
+        const creatorEntry = staffList.find((s) =>
+          (s.positions || []).some((p) => /original creator|series composition|script/i.test(p))
+        );
+        if (dirEntry?.person?.name) director = fmtName(dirEntry.person.name);
+        if (creatorEntry?.person?.name) creator = fmtName(creatorEntry.person.name);
       }
     } catch {
       // fallback to studio below
     }
-    if (!director && item.studios?.[0]?.name) {
-      director = item.studios[0].name;
+    if (!director && studioName) {
+      director = studioName;
     }
 
     const title = item.title_english || item.title;
@@ -519,8 +525,13 @@ async function fetchJikanAnime(query) {
       title,
       originalTitle,
       year,
-      director: director || 'Unknown Director',
-      directorLabel: director === item.studios?.[0]?.name ? 'STUDIO' : 'DIRECTED BY',
+      director: director || studioName || 'Unknown Director',
+      directorLabel: director === studioName ? 'STUDIO' : 'DIRECTED BY',
+      credits: {
+        'DIRECTED BY': director || '',
+        'CREATED BY': creator || '',
+        'STUDIO': studioName || ''
+      },
       mediaType: 'anime',
       genres,
       description: cleanDescription(item.synopsis || ''),
@@ -657,11 +668,14 @@ function extractOriginalTitleFromWiki(wikitext = '', extract = '', englishTitle 
     }
   }
 
-  const introWiki = wikitext.slice(0, 900);
-  const langTemplateMatch = introWiki.match(/\{\{(?:lang-(?:fr|es|de|it|pt|pl|sv|da|no|fi|nl|tr|ro|cs|hu)|nihongo)\|([^}]+)\}\}/i);
+  const introWiki = wikitext.slice(0, 1200);
+  const langTemplateMatch = introWiki.match(/\{\{(?:lang-(?:ja|ko|zh|hi|ta|te|ml|kn|fr|es|de|it|pt|pl|sv|da|no|fi|nl|tr|ro|cs|hu)|nihongo\d*)\|([^}]+)\}\}/i);
   if (langTemplateMatch) {
-    const first = langTemplateMatch[1].split('|').map((p) => p.trim()).filter((p) => p && !/^(lit|t|p)=/i.test(p))[0];
-    const cleaned = cleanOriginalTitleCandidate(first, englishTitle);
+    const parts = langTemplateMatch[1].split('|').map((p) => p.trim()).filter((p) => p && !/^(lit|t|p|s|c|r|extra)=/i.test(p));
+    // Always prefer native non-ASCII script (Kanji/Kana, Hangul, Devanagari, etc.) over English/romaji!
+    const nativeScript = parts.find((p) => /[\u3040-\u30ff\u3400-\u9fff\uac00-\ud7af\u0900-\u097f\u0b80-\u0bff\u0c00-\u0c7f\u0d00-\u0d7f\u0c80-\u0cff\u0600-\u06ff\u0400-\u04ff\u0e00-\u0e7f]/.test(p));
+    const chosen = nativeScript || parts[0];
+    const cleaned = cleanOriginalTitleCandidate(chosen, englishTitle);
     if (cleaned) return cleaned;
   }
 
@@ -681,7 +695,7 @@ async function fetchOriginalTitleFromWikipedia(title, year = '', mediaType = 'mo
     const top = searchJson?.query?.search?.[0];
     if (!top) return '';
 
-    const pageUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts|revisions&rvprop=content&rvslots=main&exintro=1&explaintext=1&titles=${encodeURIComponent(top.title)}&format=json&origin=*`;
+    const pageUrl = `https://en.wikipedia.org/w/api.php?action=query&prop=extracts|revisions|langlinks&rvprop=content&rvslots=main&exintro=1&explaintext=1&lllimit=50&titles=${encodeURIComponent(top.title)}&format=json&origin=*`;
     const pageRes = await fetch(pageUrl);
     if (!pageRes.ok) return '';
     const pageJson = await pageRes.json();
@@ -690,7 +704,33 @@ async function fetchOriginalTitleFromWikipedia(title, year = '', mediaType = 'mo
 
     const extract = page.extract || '';
     const wikitext = page.revisions?.[0]?.slots?.main?.['*'] || '';
-    return extractOriginalTitleFromWiki(wikitext, extract, title);
+    const fromWiki = extractOriginalTitleFromWiki(wikitext, extract, title);
+    if (fromWiki && /[^\x00-\x7F]/.test(fromWiki)) return fromWiki;
+
+    // Fallback: use exact Wikipedia langlink in the movie/anime's native language!
+    const langLinks = Array.isArray(page.langlinks) ? page.langlinks : [];
+    const langField = (wikitext.match(/\|\s*language\s*=\s*([^\n]+)/i)?.[1] || '').toLowerCase();
+    const isJapanese = mediaType === 'anime' || /japanese/.test(langField) || /\bjapanese\b/i.test(extract.slice(0, 260));
+    const langCodeMap = [
+      [/japanese/, 'ja'], [/korean/, 'ko'], [/chinese|mandarin|cantonese/, 'zh'],
+      [/hindi/, 'hi'], [/tamil/, 'ta'], [/telugu/, 'te'], [/kannada/, 'kn'],
+      [/malayalam/, 'ml'], [/bengali/, 'bn'], [/marathi/, 'mr'], [/punjabi/, 'pa'],
+      [/arabic/, 'ar'], [/persian|farsi/, 'fa'], [/thai/, 'th'], [/russian/, 'ru'],
+      [/french/, 'fr'], [/spanish/, 'es'], [/italian/, 'it'], [/german/, 'de']
+    ];
+    let targetLang = isJapanese ? 'ja' : '';
+    if (!targetLang) {
+      const hit = langCodeMap.find(([re]) => re.test(langField));
+      if (hit) targetLang = hit[1];
+    }
+    if (targetLang) {
+      const ll = langLinks.find((l) => l.lang === targetLang);
+      if (ll && ll['*']) {
+        const cleanLl = ll['*'].replace(/\s*\([^)]*\)\s*$/, '').trim();
+        if (cleanLl && cleanLl.toLowerCase() !== title.toLowerCase()) return cleanLl;
+      }
+    }
+    return fromWiki || '';
   } catch {
     return '';
   }
@@ -768,11 +808,15 @@ function parseLetterboxdUrl(input) {
   return slug.replace(/-/g, ' ').replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
-// Master lookup orchestrator
-async function lookupMediaInfo(rawInput, mediaType = 'auto') {
+// Master lookup orchestrator (optionally accepts preferred year so "Parasite 2019" resolves to parasite-2019!)
+async function lookupMediaInfo(rawInput, mediaType = 'auto', preferredYear = '') {
   const trimmed = rawInput.trim();
   const parsedFromUrl = parseLetterboxdUrl(trimmed);
   const query = parsedFromUrl || trimmed;
+  const slugQuery =
+    !parsedFromUrl && preferredYear && !new RegExp(`\\b${preferredYear}\\b`).test(query)
+      ? `${query}-${preferredYear}`
+      : query;
 
   if (!query) return null;
 
@@ -784,9 +828,14 @@ async function lookupMediaInfo(rawInput, mediaType = 'auto') {
     if (!result) result = findCurated(query, 'anime');
   }
 
-  // 2. Movie / Auto / pasted Letterboxd URL -> try live Letterboxd proxy first
+  // 2. Movie / Auto / pasted Letterboxd URL -> try live Letterboxd proxy first (year-slug preferred!)
   if (!result && (mediaType === 'auto' || mediaType === 'movie' || parsedFromUrl)) {
-    result = await tryLocalLetterboxdProxy(parsedFromUrl ? trimmed : query);
+    if (slugQuery !== query) {
+      result = await tryLocalLetterboxdProxy(slugQuery);
+    }
+    if (!result) {
+      result = await tryLocalLetterboxdProxy(parsedFromUrl ? trimmed : query);
+    }
   }
 
   // 3. Check curated instant Letterboxd catalog as fallback
@@ -810,10 +859,17 @@ async function lookupMediaInfo(rawInput, mediaType = 'auto') {
     result = await fetchWikipedia(query, mediaType);
   }
 
-  // 6. Enrich non-English movies/shows/anime with native-language title from Wikipedia if missing
-  if (result && !result.originalTitle && result.title) {
+  // 6. Enrich non-English movies/shows/anime with NATIVE-SCRIPT title (upgrading missing or ASCII-only romaji!)
+  const hasNativeScript = result?.originalTitle && /[^\x00-\x7F]/.test(result.originalTitle);
+  const needsNativeUpgrade =
+    result &&
+    result.title &&
+    (!result.originalTitle || (!hasNativeScript && (result.mediaType === 'anime' || mediaType === 'anime')));
+  if (needsNativeUpgrade) {
     const native = await fetchOriginalTitleFromWikipedia(result.title, result.year, result.mediaType || mediaType);
-    if (native) result.originalTitle = native;
+    if (native && (!result.originalTitle || /[^\x00-\x7F]/.test(native))) {
+      result.originalTitle = native;
+    }
   }
 
   if (result) return result;
@@ -833,6 +889,162 @@ async function lookupMediaInfo(rawInput, mediaType = 'auto') {
   };
 }
 
+// In-memory suggestion cache for 0ms repeat/backspace lookups
+const suggestionCache = new Map();
+
+// Real-time progressive prefix-strict autocomplete (3+ letters, max 4)
+async function searchSuggestions(rawQuery, mediaType = 'auto', onUpdate = null) {
+  const q = (rawQuery || '').trim();
+  if (q.length < 3) return [];
+  const cacheKey = `${mediaType}|${q.toLowerCase()}`;
+  if (suggestionCache.has(cacheKey)) {
+    const cached = suggestionCache.get(cacheKey);
+    if (onUpdate) onUpdate(cached);
+    return cached;
+  }
+
+  const qLow = q.toLowerCase();
+  const candidates = [];
+  const seen = new Set();
+  const srcRank = { Curated: 4, MAL: 3, TVMaze: 3, 'Film DB': 3, Wiki: 1 };
+  const escRe = qLow.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
+  const wordRe = new RegExp(`\\b${escRe}`);
+
+  const scoreTitle = (title) => {
+    const raw = title.toLowerCase();
+    if (raw.startsWith(qLow)) return 3;
+    if (raw.replace(/^the\s+/, '').startsWith(qLow)) return 2;
+    if (wordRe.test(raw)) return 1;
+    return 0;
+  };
+
+  const rankTop4 = () => {
+    candidates.sort(
+      (a, b) => b.score - a.score || (srcRank[b.source] || 0) - (srcRank[a.source] || 0) || a.title.length - b.title.length
+    );
+    return candidates.slice(0, 4);
+  };
+
+  const pushCandidate = (title, year, type, source) => {
+    const clean = (title || '').replace(/\s*\((?:film|movie|\d{4} film|TV series|anime|manga|franchise)\)\s*$/i, '').trim();
+    if (!clean) return false;
+    const score = scoreTitle(clean);
+    if (score === 0) return false;
+    const key = clean.toLowerCase();
+    if (seen.has(key)) return false;
+    seen.add(key);
+    candidates.push({ title: clean, year: year ? String(year) : '', mediaType: type, source, score });
+    return true;
+  };
+
+  const emit = () => {
+    const top = rankTop4();
+    if (top.length && onUpdate) onUpdate(top);
+    return top;
+  };
+
+  // 1. Instant 0ms curated hits
+  CURATED_CATALOG.filter((c) => mediaType === 'auto' || c.mediaType === mediaType).forEach((c) =>
+    pushCandidate(c.title, c.year, c.mediaType, 'Curated')
+  );
+  if (candidates.length) emit();
+
+  // 2. Race fast APIs progressively — update dropdown the moment EACH source returns!
+  const fetchWithEmit = (promise, mapper) =>
+    promise
+      .then((r) => (r && r.ok ? r.json() : null))
+      .then((json) => {
+        if (!json) return;
+        let added = false;
+        mapper(json).forEach((it) => {
+          if (pushCandidate(it.title, it.year, it.type, it.source)) added = true;
+        });
+        if (added) emit();
+      })
+      .catch(() => {});
+
+  const tasks = [];
+
+  if (mediaType === 'movie' || mediaType === 'auto') {
+    tasks.push(
+      fetchWithEmit(
+        fetch(`https://itunes.apple.com/search?term=${encodeURIComponent(q)}&media=movie&entity=movie&limit=10`),
+        (j) =>
+          (j?.results || []).map((it) => ({
+            title: it.trackName || '',
+            year: it.releaseDate ? it.releaseDate.slice(0, 4) : '',
+            type: 'movie',
+            source: 'Film DB'
+          }))
+      )
+    );
+  }
+
+  if (mediaType === 'show' || mediaType === 'auto') {
+    tasks.push(
+      fetchWithEmit(
+        fetch(`https://api.tvmaze.com/search/shows?q=${encodeURIComponent(q)}`),
+        (j) =>
+          (j || []).slice(0, 8).map((entry) => ({
+            title: entry.show?.name || '',
+            year: entry.show?.premiered ? entry.show.premiered.slice(0, 4) : '',
+            type: 'show',
+            source: 'TVMaze'
+          }))
+      )
+    );
+  }
+
+  if (mediaType === 'anime' || mediaType === 'auto') {
+    tasks.push(
+      fetchWithEmit(
+        fetch(`https://api.jikan.moe/v4/anime?q=${encodeURIComponent(q)}&limit=8&sfw=true`),
+        (j) =>
+          (j?.data || []).map((it) => ({
+            title: it.title_english || it.title,
+            year: it.year || it.aired?.prop?.from?.year || '',
+            type: 'anime',
+            source: 'MAL'
+          }))
+      )
+    );
+  }
+
+  await Promise.all(tasks);
+
+  // 3. Only hit Wikipedia media filter if we still have fewer than 4 solid results
+  if (candidates.length < 4) {
+    const mediaHintRe = /\b(film|movie|anime|series|show|sitcom|season|directed|drama|thriller|comedy|manga|franchise)\b/i;
+    try {
+      const r = await fetch(`https://en.wikipedia.org/w/api.php?action=query&list=prefixsearch&pssearch=${encodeURIComponent(q)}&pslimit=10&format=json&origin=*`);
+      if (r.ok) {
+        const j = await r.json();
+        const list = j?.query?.prefixsearch || [];
+        if (list.length) {
+          const titles = list.map((it) => it.title).slice(0, 10).join('|');
+          const descRes = await fetch(`https://en.wikipedia.org/w/api.php?action=query&prop=description&titles=${encodeURIComponent(titles)}&format=json&origin=*`);
+          if (descRes.ok) {
+            const descJson = await descRes.json();
+            Object.values(descJson?.query?.pages || {})
+              .filter((p) => mediaHintRe.test(p.description || '') || /\((?:film|movie|\d{4} film|TV series|anime)\)/i.test(p.title || ''))
+              .forEach((p) => {
+                const yrMatch = `${p.title} ${p.description || ''}`.match(/\b(19\d{2}|20\d{2})\b/);
+                pushCandidate(p.title || '', yrMatch ? yrMatch[1] : '', mediaType === 'auto' ? 'movie' : mediaType, 'Wiki');
+              });
+          }
+        }
+      }
+    } catch {}
+  }
+
+  const finalResults = emit();
+  suggestionCache.set(cacheKey, finalResults);
+  if (suggestionCache.size > 60) {
+    suggestionCache.delete(suggestionCache.keys().next().value);
+  }
+  return finalResults;
+}
+
 global.PosterMetadata = {
   slugifyLetterboxd,
   buildLetterboxdUrl,
@@ -840,6 +1052,7 @@ global.PosterMetadata = {
   toCompleteSentenceDescription,
   toTwoLineDescription,
   parseLetterboxdUrl,
-  lookupMediaInfo
+  lookupMediaInfo,
+  searchSuggestions
 };
 })(window);
