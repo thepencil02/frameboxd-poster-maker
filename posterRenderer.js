@@ -183,11 +183,26 @@ async function renderPosterToCanvas(canvas, state) {
     focusX = 0.5,
     focusY = 0.5,
     zoom = 1,
-    grain = true,
-    showColorBar = true
+    grain = false,
+    showColorBar = false,
+    genres = [],
+    showRating = false,
+    rating = 4.5,
+    vignette = false,
+    quoteMode = false
   } = state;
 
   await waitForFont(font);
+  // Ensure complex-script fonts finish loading so Devanagari / JP / KR render crisply
+  if (originalTitle && originalTitle.trim() && document.fonts && document.fonts.load) {
+    const loads = [];
+    if (/[\u0900-\u097F]/.test(originalTitle)) loads.push(document.fonts.load('500 28px "Noto Sans Devanagari"', originalTitle));
+    if (/[\u3040-\u9FFF]/.test(originalTitle)) loads.push(document.fonts.load('500 28px "Noto Sans JP"', originalTitle));
+    if (/[\uAC00-\uD7AF]/.test(originalTitle)) loads.push(document.fonts.load('500 28px "Noto Sans KR"', originalTitle));
+    if (loads.length) {
+      await Promise.race([Promise.all(loads).catch(() => {}), new Promise((r) => setTimeout(r, 1500))]);
+    }
+  }
 
   canvas.width = width;
   canvas.height = height;
@@ -268,8 +283,8 @@ async function renderPosterToCanvas(canvas, state) {
     }
 
     ctx.save();
-    ctx.shadowColor = 'rgba(0, 0, 0, 0.42)';
-    ctx.shadowBlur = Math.round(52 * scale);
+    ctx.shadowColor = vignette ? hexToRgba(paletteColors[2] || paletteColors[1] || '#00E054', 0.45) : 'rgba(0, 0, 0, 0.42)';
+    ctx.shadowBlur = Math.round((vignette ? 74 : 52) * scale);
     ctx.shadowOffsetY = Math.round(24 * scale);
     drawRoundedRect(ctx, padX, imgTop, contentW, imgH, cornerR);
     ctx.fillStyle = '#0D1014';
@@ -281,6 +296,20 @@ async function renderPosterToCanvas(canvas, state) {
     ctx.clip();
     if (image) {
       drawImageCover(ctx, image, padX, imgTop, contentW, imgH, focusY, focusX, zoom);
+      if (vignette) {
+        const vg = ctx.createRadialGradient(
+          padX + contentW / 2,
+          imgTop + imgH / 2,
+          Math.min(contentW, imgH) * 0.28,
+          padX + contentW / 2,
+          imgTop + imgH / 2,
+          Math.max(contentW, imgH) * 0.68
+        );
+        vg.addColorStop(0, 'rgba(0,0,0,0)');
+        vg.addColorStop(1, 'rgba(0,0,0,0.46)');
+        ctx.fillStyle = vg;
+        ctx.fillRect(padX, imgTop, contentW, imgH);
+      }
     } else {
       ctx.fillStyle = 'rgba(0,0,0,0.28)';
       ctx.fillRect(padX, imgTop, contentW, imgH);
@@ -518,15 +547,24 @@ async function renderPosterToCanvas(canvas, state) {
     cursorY += lineHeight;
   });
 
-  // Optional Original Language Title below English title
+  // Optional Original Language Title below English title (native shaping for Devanagari, Arabic, CJK, etc.)
   if (originalTitle && originalTitle.trim() && originalTitle.trim().toLowerCase() !== (title || '').trim().toLowerCase()) {
-    const origSize = Math.max(14, Math.round(titleInfo.size * 0.34));
+    const origText = originalTitle.trim();
+    const isComplexScript = /[\u0900-\u0DFF\u0600-\u06FF\u0E00-\u0E7F\u3000-\u9FFF\uAC00-\uD7AF]/.test(origText);
+    const origSize = Math.max(15, Math.round(titleInfo.size * (isComplexScript ? 0.38 : 0.34)));
     ctx.save();
-    ctx.font = `500 ${origSize}px "${BODY_FONT_FAMILY}", "Noto Sans JP", "Noto Sans KR", "Noto Sans SC", system-ui, sans-serif`;
+    ctx.font = `500 ${origSize}px "Noto Sans Devanagari", "Noto Sans JP", "Noto Sans KR", "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
     ctx.fillStyle = mutedInk;
+    ctx.textAlign = align;
+    ctx.textBaseline = 'top';
     cursorY += Math.round(8 * vScale);
-    drawSpacedText(ctx, originalTitle.trim(), anchorX, cursorY, Math.round(1.6 * vScale), align);
-    cursorY += Math.round(origSize * 1.18);
+    if (isComplexScript) {
+      // NEVER split complex scripts character-by-character so conjuncts/matras stay intact!
+      ctx.fillText(origText, anchorX, cursorY);
+    } else {
+      drawSpacedText(ctx, origText, anchorX, cursorY, Math.round(1.4 * vScale), align);
+    }
+    cursorY += Math.round(origSize * 1.24);
     ctx.restore();
   }
 
@@ -565,24 +603,85 @@ async function renderPosterToCanvas(canvas, state) {
       ctx.font = `600 ${activeMetaSize}px "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
     }
     drawSpacedText(ctx, metaText, anchorX, cursorY, spacing, align);
-    cursorY += Math.round(activeMetaSize + 20 * vScale);
+    cursorY += Math.round(activeMetaSize + 14 * vScale);
   }
 
-  // Complete-sentence description — strictly bounded above textMaxBottom (never touches watermark)
+  // Optional Letterboxd-style 5-star rating (toggleable, off by default)
+  if (showRating) {
+    const starSize = Math.max(14, Math.round(24 * vScale));
+    const starGap = Math.round(7 * vScale);
+    const totalStarsW = 5 * starSize + 4 * starGap;
+    const sx = align === 'left' ? anchorX : anchorX - totalStarsW / 2;
+    const sy = cursorY + Math.round(starSize * 0.5);
+    const filledColor = isDarkBg ? '#00E054' : '#00A83F';
+    const emptyColor = isDarkBg ? 'rgba(245, 246, 248, 0.2)' : 'rgba(16, 18, 22, 0.16)';
+
+    for (let i = 1; i <= 5; i++) {
+      const cx = sx + (i - 1) * (starSize + starGap) + starSize / 2;
+      const drawStarPath = () => {
+        ctx.beginPath();
+        for (let p = 0; p < 10; p++) {
+          const r = p % 2 === 0 ? starSize * 0.48 : starSize * 0.21;
+          const a = (Math.PI / 5) * p - Math.PI / 2;
+          const px = cx + Math.cos(a) * r;
+          const py = sy + Math.sin(a) * r;
+          if (p === 0) ctx.moveTo(px, py);
+          else ctx.lineTo(px, py);
+        }
+        ctx.closePath();
+      };
+      ctx.save();
+      drawStarPath();
+      ctx.fillStyle = emptyColor;
+      ctx.fill();
+      if (rating >= i) {
+        drawStarPath();
+        ctx.fillStyle = filledColor;
+        ctx.fill();
+      } else if (rating >= i - 0.5) {
+        ctx.save();
+        ctx.beginPath();
+        ctx.rect(cx - starSize / 2, sy - starSize / 2, starSize / 2, starSize);
+        ctx.clip();
+        drawStarPath();
+        ctx.fillStyle = filledColor;
+        ctx.fill();
+        ctx.restore();
+      }
+      ctx.restore();
+    }
+    cursorY += Math.round(starSize + 14 * vScale);
+  }
+
+  // Fixed genre line sourced automatically from movie/show/anime metadata
+  const cleanGenres = (genres || []).filter(Boolean).slice(0, 3);
+  if (cleanGenres.length) {
+    const genreText = cleanGenres.join('  •  ').toUpperCase();
+    const gSize = Math.max(11, Math.round(15 * vScale));
+    ctx.font = `600 ${gSize}px "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
+    ctx.fillStyle = isDarkBg ? 'rgba(245, 246, 248, 0.56)' : 'rgba(16, 18, 22, 0.56)';
+    drawSpacedText(ctx, genreText, anchorX, cursorY, Math.round(2.2 * vScale), align);
+    cursorY += Math.round(gSize + 16 * vScale);
+  }
+
+  // Complete-sentence description or italic Quote Card — strictly bounded above textMaxBottom
   if (description && description.trim()) {
+    const displayDesc = quoteMode ? `“${description.trim().replace(/^["“]|["”]$/g, '')}”` : description;
+    const descFontPrefix = quoteMode ? 'italic 500' : '400';
+    const descFontFamily = quoteMode ? '"Playfair Display", Georgia, serif' : `"${BODY_FONT_FAMILY}", system-ui, sans-serif`;
     const descWidth = layout === 'editorial' ? contentW * 0.94 : contentW * 0.88;
     const availableH = Math.max(Math.round(32 * vScale), textMaxBottom - cursorY);
 
-    let descSize = Math.round(26 * vScale);
+    let descSize = Math.round((quoteMode ? 32 : 26) * vScale);
     const minDescSize = Math.round(13 * vScale);
     let descLines = [];
     let descLH = Math.round(descSize * 1.4);
     let fitFound = false;
 
     while (descSize >= minDescSize) {
-      ctx.font = `400 ${descSize}px "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
+      ctx.font = `${descFontPrefix} ${descSize}px ${descFontFamily}`;
       descLH = Math.round(descSize * 1.4);
-      const wrapped = wrapLines(ctx, description, descWidth, 12, false);
+      const wrapped = wrapLines(ctx, displayDesc, descWidth, 12, false);
       if (wrapped.length * descLH <= availableH) {
         descLines = wrapped;
         fitFound = true;
@@ -592,9 +691,9 @@ async function renderPosterToCanvas(canvas, state) {
     }
 
     if (!fitFound) {
-      ctx.font = `400 ${minDescSize}px "${BODY_FONT_FAMILY}", system-ui, sans-serif`;
+      ctx.font = `${descFontPrefix} ${minDescSize}px ${descFontFamily}`;
       descLH = Math.round(minDescSize * 1.38);
-      const sentences = description.match(/[^.!?]+[.!?]+/g) || [description];
+      const sentences = displayDesc.match(/[^.!?]+[.!?]+/g) || [displayDesc];
       let chosen = sentences[0].trim();
       for (let i = 1; i < sentences.length; i++) {
         const next = `${chosen} ${sentences[i].trim()}`;
