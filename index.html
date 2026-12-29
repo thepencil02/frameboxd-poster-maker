@@ -33,7 +33,8 @@
         Upload a still from a movie, TV show, or anime. Tell us its name and we’ll fetch its release year, director, synopsis (from Letterboxd for movies &amp; MyAnimeList for anime), matching title font, and a custom gradient palette.
       </p>
 
-      <div id="dropzone" class="dropzone" role="button" tabindex="0" aria-label="Upload movie, show, or anime image">
+      <input id="fileInput" type="file" accept="image/*" class="sr-file-input" />
+      <label id="dropzone" class="dropzone" for="fileInput" tabindex="0" aria-label="Upload movie, show, or anime image">
         <div class="drop-icon">
           <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
             <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4" />
@@ -41,10 +42,9 @@
             <line x1="12" y1="3" x2="12" y2="15" />
           </svg>
         </div>
-        <h3>Drop your image here, or click to browse</h3>
+        <h3>Drop your image here, or tap to browse</h3>
         <span>PNG, JPG, WebP — stills, screenshots, or key art</span>
-        <input id="fileInput" type="file" accept="image/*" hidden />
-      </div>
+      </label>
 
       <div class="flow-steps">
         <div class="flow-step">
