@@ -57,6 +57,11 @@
     uploadStage: $('uploadStage'),
     dropzone: $('dropzone'),
     fileInput: $('fileInput'),
+    uploadLinkInput: $('uploadLinkInput'),
+    uploadLinkBtn: $('uploadLinkBtn'),
+    uploadLinkNote: $('uploadLinkNote'),
+    sidebarImageLinkInput: $('sidebarImageLinkInput'),
+    sidebarImageLinkBtn: $('sidebarImageLinkBtn'),
     promptModal: $('promptModal'),
     modalThumb: $('modalThumb'),
     modalTitleInput: $('modalTitleInput'),
@@ -250,37 +255,141 @@
     els.descField.value = state.description;
   }
 
+  function loadImageFromDataUrl(dataUrl) {
+    const img = new Image();
+    img.onload = () => {
+      state.image = img;
+      state.imageUrl = dataUrl;
+      // Extract dominant color gradient palette from the image immediately
+      const extracted = extractPaletteFromImage(img, 4);
+      state.imagePalette = extracted.slice(0, 3);
+      state.customPalette = extracted.slice(0, 3);
+
+      // Show Step 2 modal asking for the movie / show / anime name
+      els.modalThumb.src = dataUrl;
+      els.modalTitleInput.value = state.title || '';
+      els.promptModal.classList.remove('hidden');
+      setTimeout(() => els.modalTitleInput.focus(), 60);
+
+      if (!els.studio.classList.contains('hidden')) {
+        syncColorControls();
+        render();
+      }
+    };
+    img.onerror = () => {
+      showToast('Could not decode that image.');
+    };
+    img.src = dataUrl;
+  }
+
   function handleImageFile(file) {
     if (!file || !file.type.startsWith('image/')) {
       showToast('Please select a valid image file (PNG, JPG, WebP).');
       return;
     }
-
     const reader = new FileReader();
-    reader.onload = () => {
-      const img = new Image();
-      img.onload = () => {
-        state.image = img;
-        state.imageUrl = reader.result;
-        // Extract dominant color gradient palette from the image immediately
-        const extracted = extractPaletteFromImage(img, 4);
-        state.imagePalette = extracted.slice(0, 3);
-        state.customPalette = extracted.slice(0, 3);
-
-        // Show Step 2 modal asking for the movie / show / anime name
-        els.modalThumb.src = reader.result;
-        els.modalTitleInput.value = state.title || '';
-        els.promptModal.classList.remove('hidden');
-        setTimeout(() => els.modalTitleInput.focus(), 60);
-
-        if (!els.studio.classList.contains('hidden')) {
-          syncColorControls();
-          render();
-        }
-      };
-      img.src = reader.result;
-    };
+    reader.onload = () => loadImageFromDataUrl(reader.result);
     reader.readAsDataURL(file);
+  }
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function importImageFromLink(rawUrl, btnEl, inputEl) {
+    const url = (rawUrl || '').trim();
+    if (!url || !/^https?:\/\//i.test(url)) {
+      const msg = 'Paste a valid link starting with https://';
+      if (els.uploadLinkNote) {
+        els.uploadLinkNote.textContent = msg;
+        els.uploadLinkNote.classList.add('error');
+      }
+      showToast(msg);
+      return;
+    }
+
+    const prevText = btnEl.textContent;
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span class="spinner"></span>';
+    if (els.uploadLinkNote) {
+      els.uploadLinkNote.classList.remove('error');
+      els.uploadLinkNote.textContent = 'Fetching image from link…';
+    }
+
+    try {
+      let dataUrl = null;
+
+      // 1. If running via local server (start-server.ps1), use /api/fetch-image (zero CORS taint!)
+      if (window.location.protocol !== 'file:') {
+        const res = await fetch(`/api/fetch-image?url=${encodeURIComponent(url)}`);
+        if (res.ok && (res.headers.get('content-type') || '').startsWith('image/')) {
+          const blob = await res.blob();
+          dataUrl = await blobToDataUrl(blob);
+        } else {
+          let errMsg = 'Could not extract an image from that link.';
+          try {
+            const errJson = await res.json();
+            if (errJson && errJson.error) errMsg = errJson.error;
+          } catch {}
+          // Only stop here if it's not a Twitter/X link we can retry client-side
+          if (!/(?:twitter\.com|x\.com)\/[^/]+\/status\/\d+/i.test(url)) {
+            throw new Error(errMsg);
+          }
+        }
+      }
+
+      // 2. Client-side CORS fallback for X / Twitter status URLs (works in APK & file:// too!)
+      if (!dataUrl) {
+        const twMatch = url.match(/(?:twitter\.com|x\.com)\/([^/]+)\/status\/(\d+)/i);
+        if (twMatch) {
+          const apiRes = await fetch(`https://api.fxtwitter.com/${twMatch[1]}/status/${twMatch[2]}`);
+          if (apiRes.ok) {
+            const data = await apiRes.json();
+            const photoUrl =
+              data?.tweet?.media?.photos?.[0]?.url ||
+              data?.tweet?.media?.videos?.[0]?.thumbnail_url;
+            if (photoUrl) {
+              const imgRes = await fetch(photoUrl);
+              if (imgRes.ok) {
+                dataUrl = await blobToDataUrl(await imgRes.blob());
+              }
+            }
+          }
+        } else if (/\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(url)) {
+          const imgRes = await fetch(url);
+          if (imgRes.ok) {
+            dataUrl = await blobToDataUrl(await imgRes.blob());
+          }
+        }
+      }
+
+      if (!dataUrl) {
+        throw new Error('Could not fetch an image from that link. For Instagram/Pinterest, run via start-server.ps1 or upload the saved image.');
+      }
+
+      loadImageFromDataUrl(dataUrl);
+      if (inputEl) inputEl.value = '';
+      if (els.uploadLinkNote) {
+        els.uploadLinkNote.textContent = 'Image imported! Enter the title below.';
+        els.uploadLinkNote.classList.remove('error');
+      }
+      showToast('Image loaded from link!');
+    } catch (err) {
+      const msg = err?.message || 'Failed to load image from that link.';
+      if (els.uploadLinkNote) {
+        els.uploadLinkNote.textContent = msg;
+        els.uploadLinkNote.classList.add('error');
+      }
+      showToast(msg);
+    } finally {
+      btnEl.disabled = false;
+      btnEl.textContent = prevText;
+    }
   }
 
   async function performLookup(rawQuery, openStudio = false) {
@@ -366,19 +475,45 @@
     }
   }
 
+  function getSafePosterFilename() {
+    const safeName = (state.title || 'poster')
+      .toLowerCase()
+      .replace(/[^a-z0-9]+/g, '-')
+      .replace(/^-|-$/g, '');
+    return `${safeName || 'movie'}-poster.png`;
+  }
+
   function downloadPoster() {
     if (!state.image) {
       showToast('Upload an image first!');
       return;
     }
-    const safeName = (state.title || 'poster')
-      .toLowerCase()
-      .replace(/[^a-z0-9]+/g, '-')
-      .replace(/^-|-$/g, '');
+    const fileName = getSafePosterFilename();
+    const dataUrl = els.posterCanvas.toDataURL('image/png');
+
+    // Inside Android APK: save natively via MediaStore so it appears immediately in Gallery
+    if (window.AndroidPosterBridge && typeof window.AndroidPosterBridge.saveToGallery === 'function') {
+      try {
+        const raw = window.AndroidPosterBridge.saveToGallery(dataUrl, fileName);
+        const res = JSON.parse(raw || '{}');
+        if (res.ok) {
+          showToast(res.message || 'Saved to Gallery (Pictures/FrameBoxd)!');
+        } else {
+          showToast(res.error || 'Could not save to Gallery.');
+        }
+      } catch {
+        showToast('Could not save image to Gallery.');
+      }
+      return;
+    }
+
+    // Web browser fallback (PC + Chrome Android)
     const link = document.createElement('a');
-    link.download = `${safeName || 'movie'}-poster.png`;
-    link.href = els.posterCanvas.toDataURL('image/png');
+    link.download = fileName;
+    link.href = dataUrl;
+    document.body.appendChild(link);
     link.click();
+    document.body.removeChild(link);
     showToast('Poster downloaded as high-res PNG!');
   }
 
@@ -417,6 +552,30 @@
     // Replace image button
     if (els.changeImageTopBtn) els.changeImageTopBtn.addEventListener('click', () => els.fileInput.click());
     els.swapImageBtn.addEventListener('click', () => els.fileInput.click());
+
+    // Social media / direct image link import (upload stage & studio sidebar)
+    if (els.uploadLinkBtn && els.uploadLinkInput) {
+      els.uploadLinkBtn.addEventListener('click', () =>
+        importImageFromLink(els.uploadLinkInput.value, els.uploadLinkBtn, els.uploadLinkInput)
+      );
+      els.uploadLinkInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          importImageFromLink(els.uploadLinkInput.value, els.uploadLinkBtn, els.uploadLinkInput);
+        }
+      });
+    }
+    if (els.sidebarImageLinkBtn && els.sidebarImageLinkInput) {
+      els.sidebarImageLinkBtn.addEventListener('click', () =>
+        importImageFromLink(els.sidebarImageLinkInput.value, els.sidebarImageLinkBtn, els.sidebarImageLinkInput)
+      );
+      els.sidebarImageLinkInput.addEventListener('keydown', (e) => {
+        if (e.key === 'Enter') {
+          e.preventDefault();
+          importImageFromLink(els.sidebarImageLinkInput.value, els.sidebarImageLinkBtn, els.sidebarImageLinkInput);
+        }
+      });
+    }
 
     // Media type pills (modal & sidebar stay synced)
     [els.modalTypePills, els.sidebarTypePills].forEach((container) => {
@@ -584,22 +743,36 @@
   bindEvents();
   ensureGoogleFontsLoaded();
 
-  // Native Android / Mobile Share Sheet (Web Share API)
+  // Native Android APK Share Sheet OR Web Share API (Chrome Android / Mobile)
   const shareBtn = document.getElementById('shareBtn');
-  if (shareBtn && navigator.share && navigator.canShare) {
+  const hasNativeShareBridge =
+    window.AndroidPosterBridge && typeof window.AndroidPosterBridge.shareImage === 'function';
+  const hasWebShare = !!(navigator.share && navigator.canShare);
+
+  if (shareBtn && (hasNativeShareBridge || hasWebShare)) {
     shareBtn.classList.remove('hidden');
     shareBtn.addEventListener('click', async () => {
       if (!state.image) {
         showToast('Upload an image first!');
         return;
       }
+      const fileName = getSafePosterFilename();
+
+      if (hasNativeShareBridge) {
+        try {
+          const dataUrl = els.posterCanvas.toDataURL('image/png');
+          const raw = window.AndroidPosterBridge.shareImage(dataUrl, fileName);
+          const res = JSON.parse(raw || '{}');
+          if (!res.ok) showToast(res.error || 'Could not open Share Sheet.');
+        } catch {
+          showToast('Could not share poster.');
+        }
+        return;
+      }
+
       els.posterCanvas.toBlob(async (blob) => {
         if (!blob) return;
-        const safeName = (state.title || 'poster')
-          .toLowerCase()
-          .replace(/[^a-z0-9]+/g, '-')
-          .replace(/^-|-$/g, '');
-        const file = new File([blob], `${safeName || 'movie'}-poster.png`, { type: 'image/png' });
+        const file = new File([blob], fileName, { type: 'image/png' });
         if (navigator.canShare({ files: [file] })) {
           try {
             await navigator.share({
