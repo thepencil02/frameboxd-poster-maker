@@ -14,8 +14,8 @@
   <link rel="apple-touch-icon" href="icon-192.png" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="styles.css" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter:wght@300;400;500;600;700&family=Noto+Sans+Devanagari:wght@400;500;600&family=Noto+Sans+JP:wght@400;500&family=Noto+Sans+KR:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="styles.css?v=14" />
 </head>
 <body>
   <header class="topbar topbar-minimal">
@@ -45,6 +45,14 @@
         <h3>Drop your image here, or tap to browse</h3>
         <span>PNG, JPG, WebP — stills, screenshots, or key art</span>
       </label>
+
+      <div id="recentDraftsSection" class="drafts-section hidden">
+        <div class="drafts-header">
+          <span>Recent Posters</span>
+          <button id="clearDraftsBtn" type="button" class="btn btn-ghost btn-sm" style="height:26px; font-size:11px; padding:0 8px;">Clear</button>
+        </div>
+        <div id="recentDraftsList" class="drafts-strip"></div>
+      </div>
 
       <div class="flow-steps">
         <div class="flow-step">
@@ -81,7 +89,7 @@
         <button type="button" class="pill" data-type="anime">Anime</button>
       </div>
 
-      <div class="field">
+      <div class="field autocomplete-wrap">
         <label for="modalTitleInput">Title or Letterboxd URL</label>
         <input
           id="modalTitleInput"
@@ -89,6 +97,7 @@
           placeholder="e.g. Blade Runner 2049, Spirited Away, Breaking Bad…"
           autocomplete="off"
         />
+        <div id="modalSuggestions" class="autocomplete-list hidden"></div>
         <p class="helper-note">
           Tip: You can also paste a link like <code>https://letterboxd.com/film/parasite-2019/</code>.
         </p>
@@ -128,9 +137,12 @@
           <button type="button" data-type="anime">Anime</button>
         </div>
 
-        <div class="search-row">
-          <input id="lookupInput" type="text" placeholder="Movie, show, anime or Letterboxd URL" />
-          <button id="lookupBtn" type="button" class="btn btn-primary btn-sm" style="height:38px; padding:0 14px;">Fetch</button>
+        <div class="autocomplete-wrap">
+          <div class="search-row">
+            <input id="lookupInput" type="text" placeholder="Movie, show, anime or Letterboxd URL" autocomplete="off" />
+            <button id="lookupBtn" type="button" class="btn btn-primary btn-sm" style="height:38px; padding:0 14px;">Fetch</button>
+          </div>
+          <div id="sidebarSuggestions" class="autocomplete-list hidden"></div>
         </div>
 
         <div class="lb-link-row">
@@ -245,7 +257,10 @@
 
       <!-- Layout & Finishing -->
       <div class="section">
-        <div class="section-title"><span>Layout &amp; Finish</span></div>
+        <div class="section-title">
+          <span>Layout &amp; Finish</span>
+          <button id="shuffleVibeBtn" type="button" class="btn btn-ghost btn-sm" title="Try a random layout, font &amp; gradient">Shuffle Vibe</button>
+        </div>
         <div class="layout-grid" id="layoutTabs">
           <button type="button" data-layout="framed" class="active">Framed</button>
           <button type="button" data-layout="fade">Fade</button>
@@ -284,12 +299,29 @@
 
         <label class="toggle-row">
           <span>Subtle film grain texture</span>
-          <input id="grainToggle" type="checkbox" checked />
+          <input id="grainToggle" type="checkbox" />
         </label>
         <label class="toggle-row">
           <span>Show color palette bar</span>
-          <input id="barToggle" type="checkbox" checked />
+          <input id="barToggle" type="checkbox" />
         </label>
+        <label class="toggle-row">
+          <span>Soft frame glow &amp; vignette</span>
+          <input id="vignetteToggle" type="checkbox" />
+        </label>
+        <label class="toggle-row">
+          <span>Quote card style (italic)</span>
+          <input id="quoteModeToggle" type="checkbox" />
+        </label>
+        <label class="toggle-row">
+          <span>Letterboxd 5-star rating</span>
+          <input id="ratingToggle" type="checkbox" />
+        </label>
+        <div id="ratingRow" class="range-row hidden">
+          <span style="font-size:12px; color:var(--accent-green); font-weight:700; min-width:46px;" id="ratingStarsLabel">4.5 ★</span>
+          <input id="ratingSlider" type="range" min="0.5" max="5" step="0.5" value="4.5" />
+          <span id="ratingVal" class="range-val">4.5/5</span>
+        </div>
       </div>
 
       <div style="margin-top:14px; display:flex; flex-direction:column; gap:10px;">
@@ -320,15 +352,28 @@
         <span>•</span>
         <span id="paletteMeta">Image Gradient</span>
       </div>
+      <div class="drag-hint">Drag directly on the poster to pan • Use Zoom slider to reframe</div>
     </main>
   </section>
 
+  <!-- Multi-photo Picker Modal (when social post link contains multiple photos) -->
+  <div id="mediaPickerModal" class="modal-backdrop hidden" role="dialog" aria-modal="true">
+    <div class="modal" style="max-width:540px;">
+      <h2>Choose a photo from this post</h2>
+      <p class="sub" style="margin-bottom:14px;">This link has multiple images. Tap the frame you want for your poster.</p>
+      <div id="mediaPickerGrid" class="media-picker-grid"></div>
+      <div class="modal-footer">
+        <button id="mediaPickerCancelBtn" type="button" class="btn btn-ghost" style="width:100%;">Cancel</button>
+      </div>
+    </div>
+  </div>
+
   <div id="toast" class="toast" role="status" aria-live="polite"></div>
 
-  <script src="fonts.js"></script>
-  <script src="palettes.js"></script>
-  <script src="metadata.js"></script>
-  <script src="posterRenderer.js"></script>
-  <script src="app.js"></script>
+  <script src="fonts.js?v=14"></script>
+  <script src="palettes.js?v=14"></script>
+  <script src="metadata.js?v=14"></script>
+  <script src="posterRenderer.js?v=14"></script>
+  <script src="app.js?v=14"></script>
 </body>
 </html>
