@@ -67,9 +67,16 @@ function Fetch-Letterboxd([string]$Query) {
       $desc = [System.Net.WebUtility]::HtmlDecode($Matches[1]).Trim()
     }
 
+    $originalTitle = ''
+    if ($html -match '<h2[^>]*class="originalname"[^>]*>(.*?)</h2>') {
+      $originalTitle = [System.Net.WebUtility]::HtmlDecode(($Matches[1] -replace '<[^>]+>', '')).Trim()
+      if ($originalTitle -and $originalTitle.ToLower() -eq $title.ToLower()) { $originalTitle = '' }
+    }
+
     if (-not $title) { return $null }
     return @{
       title = $title
+      originalTitle = $originalTitle
       year = $year
       director = $director
       description = $desc
