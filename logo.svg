@@ -1,0 +1,58 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512" width="512" height="512" role="img" aria-label="FrameBoxd logo">
+  <defs>
+    <linearGradient id="cardGrad" x1="0" y1="0" x2="1" y2="1">
+      <stop offset="0%" stop-color="#222a33" />
+      <stop offset="55%" stop-color="#1a2027" />
+      <stop offset="100%" stop-color="#28313c" />
+    </linearGradient>
+    <linearGradient id="spotlightBeam" x1="0" y1="0" x2="0.85" y2="1">
+      <stop offset="0%" stop-color="#ffffff" stop-opacity="0.16" />
+      <stop offset="42%" stop-color="#40bcf4" stop-opacity="0.06" />
+      <stop offset="100%" stop-color="#00e054" stop-opacity="0" />
+    </linearGradient>
+    <radialGradient id="greenGlow" cx="44%" cy="46%" r="48%">
+      <stop offset="0%" stop-color="#00e054" stop-opacity="0.18" />
+      <stop offset="100%" stop-color="#00e054" stop-opacity="0" />
+    </radialGradient>
+    <radialGradient id="blueGlow" cx="56%" cy="56%" r="44%">
+      <stop offset="0%" stop-color="#40bcf4" stop-opacity="0.16" />
+      <stop offset="100%" stop-color="#40bcf4" stop-opacity="0" />
+    </radialGradient>
+    <clipPath id="posterClip">
+      <rect x="156" y="132" width="200" height="300" rx="18" />
+    </clipPath>
+  </defs>
+
+  <!-- Dark charcoal app background -->
+  <rect width="512" height="512" fill="#0F1216" />
+
+  <!-- Letterboxd tri-color dots centered above poster -->
+  <circle cx="222" cy="96" r="11" fill="#FF8000" />
+  <circle cx="256" cy="96" r="11" fill="#00E054" />
+  <circle cx="290" cy="96" r="11" fill="#40BCF4" />
+
+  <!-- 2:3 Poster card body -->
+  <rect x="156" y="132" width="200" height="300" rx="18" fill="url(#cardGrad)" />
+
+  <!-- Subtle diagonal spotlight & Letterboxd ambient glow -->
+  <g clip-path="url(#posterClip)">
+    <rect x="156" y="132" width="200" height="300" fill="url(#greenGlow)" />
+    <rect x="156" y="132" width="200" height="300" fill="url(#blueGlow)" />
+    <polygon points="156,132 252,132 356,330 220,432 156,285" fill="url(#spotlightBeam)" />
+  </g>
+
+  <!-- Crisp fine border -->
+  <rect x="156" y="132" width="200" height="300" rx="18" fill="none" stroke="rgba(255,255,255,0.22)" stroke-width="3" />
+
+  <!-- Centered bold geometric white P -->
+  <text
+    x="256"
+    y="324"
+    text-anchor="middle"
+    fill="#F5F6F8"
+    font-family="Inter, system-ui, -apple-system, 'Segoe UI', sans-serif"
+    font-size="132"
+    font-weight="800"
+    letter-spacing="-2"
+  >P</text>
+</svg>
