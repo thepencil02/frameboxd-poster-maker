@@ -1,4 +1,4 @@
-const CACHE_NAME = 'frameboxd-v6';
+const CACHE_NAME = 'frameboxd-v7';
 const APP_SHELL = [
   './',
   './index.html',
