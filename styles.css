@@ -25,6 +25,9 @@ html, body {
   color: var(--text);
   font-family: 'Inter', system-ui, -apple-system, sans-serif;
   -webkit-font-smoothing: antialiased;
+  touch-action: pan-y;
+  overscroll-behavior-y: contain;
+  -webkit-text-size-adjust: 100%;
 }
 
 body {
@@ -601,29 +604,99 @@ textarea {
   box-shadow: 0 1px 4px rgba(0, 0, 0, 0.35);
 }
 
-/* Color swatches */
-.palette-row {
+/* Upgraded Background Gradient & Color Picker Cards */
+.gradient-preview-bar {
+  height: 28px;
+  border-radius: 10px;
+  margin-bottom: 10px;
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: inset 0 1px 0 rgba(255, 255, 255, 0.16), 0 6px 18px rgba(0, 0, 0, 0.28);
+  transition: background 0.35s ease;
+}
+
+.palette-picker-grid {
+  display: grid;
+  grid-template-columns: 1fr 1fr 1fr 40px;
+  gap: 8px;
+  align-items: stretch;
+}
+
+.color-chip {
+  position: relative;
   display: flex;
   align-items: center;
   gap: 8px;
-  margin-top: 10px;
-}
-
-.swatch-input {
-  flex: 1;
-  height: 36px;
-  border-radius: 8px;
-  border: 1px solid var(--border-strong);
-  padding: 2px;
+  padding: 7px 8px;
+  border-radius: 11px;
   background: #0e1217;
+  border: 1px solid var(--border-strong);
   cursor: pointer;
+  transition: border-color 0.2s ease, transform 0.18s cubic-bezier(0.22, 1, 0.36, 1), background-color 0.2s ease;
+  overflow: hidden;
 }
 
-.gradient-preview-bar {
-  height: 18px;
-  border-radius: 999px;
-  margin-top: 10px;
-  border: 1px solid var(--border);
+.color-chip:hover {
+  border-color: rgba(255, 255, 255, 0.32);
+  background: #141a22;
+}
+
+.color-chip:active {
+  transform: scale(0.96);
+}
+
+.color-chip-dot {
+  width: 24px;
+  height: 24px;
+  flex-shrink: 0;
+  border-radius: 50%;
+  background: #14181c;
+  border: 1.5px solid rgba(255, 255, 255, 0.28);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.4);
+  transition: background-color 0.18s ease;
+}
+
+.color-chip-meta {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  line-height: 1.15;
+}
+
+.color-chip-label {
+  font-size: 9.5px;
+  font-weight: 600;
+  text-transform: uppercase;
+  letter-spacing: 0.06em;
+  color: var(--text-muted);
+}
+
+.color-chip-hex {
+  font-size: 10.5px;
+  font-weight: 600;
+  color: var(--text);
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.02em;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.color-chip-input {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  opacity: 0;
+  cursor: pointer;
+  border: none;
+  padding: 0;
+}
+
+.color-reverse-btn {
+  padding: 0;
+  height: auto;
+  min-height: 40px;
+  border-radius: 11px;
+  font-size: 16px;
 }
 
 .range-row {
