@@ -71,7 +71,7 @@ jobs:
                   else:
                       shutil.copyfile("icon-192.png", dest)
 
-          # Ensure AndroidManifest uses INTERNET permission
+          # Ensure AndroidManifest uses INTERNET & legacy storage permission (Android 9 and below)
           manifest_path = Path("android/app/src/main/AndroidManifest.xml")
           txt = manifest_path.read_text()
           if "android.permission.INTERNET" not in txt:
@@ -80,7 +80,146 @@ jobs:
                   '<uses-permission android:name="android.permission.INTERNET" />\n    <application',
                   1
               )
+          if "android.permission.WRITE_EXTERNAL_STORAGE" not in txt:
+              txt = txt.replace(
+                  "<application",
+                  '<uses-permission android:name="android.permission.WRITE_EXTERNAL_STORAGE" android:maxSdkVersion="28" />\n    <application',
+                  1
+              )
           manifest_path.write_text(txt)
+
+          # Write MainActivity.java with native MediaStore Gallery save + Share bridge
+          main_java = Path("android/app/src/main/java/com/akshaypatgar/frameboxd/MainActivity.java")
+          main_java.parent.mkdir(parents=True, exist_ok=True)
+          main_java.write_text(r'''package com.akshaypatgar.frameboxd;
+
+          import android.content.ContentResolver;
+          import android.content.ContentValues;
+          import android.content.Intent;
+          import android.media.MediaScannerConnection;
+          import android.net.Uri;
+          import android.os.Build;
+          import android.os.Bundle;
+          import android.os.Environment;
+          import android.provider.MediaStore;
+          import android.util.Base64;
+          import android.webkit.JavascriptInterface;
+          import android.webkit.WebView;
+          import com.getcapacitor.BridgeActivity;
+          import java.io.File;
+          import java.io.FileOutputStream;
+          import java.io.OutputStream;
+          import org.json.JSONObject;
+
+          public class MainActivity extends BridgeActivity {
+              @Override
+              public void onCreate(Bundle savedInstanceState) {
+                  super.onCreate(savedInstanceState);
+                  if (getBridge() != null && getBridge().getWebView() != null) {
+                      WebView webView = getBridge().getWebView();
+                      webView.addJavascriptInterface(new PosterBridge(), "AndroidPosterBridge");
+                  }
+              }
+
+              private Uri savePngBytes(byte[] bytes, String fileName) throws Exception {
+                  if (fileName == null || fileName.trim().isEmpty()) {
+                      fileName = "frameboxd-poster.png";
+                  }
+                  if (!fileName.toLowerCase().endsWith(".png")) {
+                      fileName = fileName + ".png";
+                  }
+                  // Append timestamp if needed to avoid silent overwrites
+                  String uniqueName = fileName.replaceFirst("(?i)\\.png$", "") + "-" + System.currentTimeMillis() + ".png";
+
+                  if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                      ContentValues values = new ContentValues();
+                      values.put(MediaStore.Images.Media.DISPLAY_NAME, uniqueName);
+                      values.put(MediaStore.Images.Media.MIME_TYPE, "image/png");
+                      values.put(MediaStore.Images.Media.RELATIVE_PATH, Environment.DIRECTORY_PICTURES + "/FrameBoxd");
+                      values.put(MediaStore.Images.Media.IS_PENDING, 1);
+
+                      ContentResolver resolver = getContentResolver();
+                      Uri uri = resolver.insert(MediaStore.Images.Media.EXTERNAL_CONTENT_URI, values);
+                      if (uri == null) {
+                          throw new Exception("Failed to create MediaStore record");
+                      }
+                      try (OutputStream out = resolver.openOutputStream(uri)) {
+                          if (out == null) throw new Exception("Failed to open output stream");
+                          out.write(bytes);
+                      }
+                      values.clear();
+                      values.put(MediaStore.Images.Media.IS_PENDING, 0);
+                      resolver.update(uri, values, null, null);
+                      return uri;
+                  } else {
+                      File dir = new File(Environment.getExternalStoragePublicDirectory(Environment.DIRECTORY_PICTURES), "FrameBoxd");
+                      if (!dir.exists()) dir.mkdirs();
+                      File outFile = new File(dir, uniqueName);
+                      try (FileOutputStream fos = new FileOutputStream(outFile)) {
+                          fos.write(bytes);
+                      }
+                      MediaScannerConnection.scanFile(
+                          this,
+                          new String[]{ outFile.getAbsolutePath() },
+                          new String[]{ "image/png" },
+                          null
+                      );
+                      return Uri.fromFile(outFile);
+                  }
+              }
+
+              private byte[] decodeDataUrl(String dataUrl) {
+                  String b64 = dataUrl;
+                  int comma = dataUrl.indexOf(',');
+                  if (comma >= 0) {
+                      b64 = dataUrl.substring(comma + 1);
+                  }
+                  return Base64.decode(b64, Base64.DEFAULT);
+              }
+
+              public class PosterBridge {
+                  @JavascriptInterface
+                  public String saveToGallery(String dataUrl, String fileName) {
+                      JSONObject out = new JSONObject();
+                      try {
+                          byte[] bytes = decodeDataUrl(dataUrl);
+                          savePngBytes(bytes, fileName);
+                          out.put("ok", true);
+                          out.put("message", "Saved to Gallery (Pictures/FrameBoxd)!");
+                      } catch (Exception e) {
+                          try {
+                              out.put("ok", false);
+                              out.put("error", "Gallery save failed: " + e.getMessage());
+                          } catch (Exception ignored) {}
+                      }
+                      return out.toString();
+                  }
+
+                  @JavascriptInterface
+                  public String shareImage(String dataUrl, String fileName) {
+                      JSONObject out = new JSONObject();
+                      try {
+                          byte[] bytes = decodeDataUrl(dataUrl);
+                          Uri uri = savePngBytes(bytes, fileName);
+                          runOnUiThread(() -> {
+                              Intent shareIntent = new Intent(Intent.ACTION_SEND);
+                              shareIntent.setType("image/png");
+                              shareIntent.putExtra(Intent.EXTRA_STREAM, uri);
+                              shareIntent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                              startActivity(Intent.createChooser(shareIntent, "Share Poster"));
+                          });
+                          out.put("ok", true);
+                      } catch (Exception e) {
+                          try {
+                              out.put("ok", false);
+                              out.put("error", "Share failed: " + e.getMessage());
+                          } catch (Exception ignored) {}
+                      }
+                      return out.toString();
+                  }
+              }
+          }
+          '''.replace("          ", ""))
 
           # Ensure styles.xml uses dark #0F1216 status bar
           values = res / "values" / "styles.xml"
