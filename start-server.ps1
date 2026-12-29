@@ -81,12 +81,124 @@ function Fetch-Letterboxd([string]$Query) {
   }
 }
 
+function Resolve-SocialImageUrl([string]$Url) {
+  $u = $Url.Trim()
+  if (-not ($u -match '^https?://')) { return $null }
+
+  # Direct image URL
+  if ($u -match '\.(jpg|jpeg|png|webp|gif)(\?.*)?$' -or $u -match 'pbs\.twimg\.com/media/' -or $u -match 'i\.pinimg\.com/') {
+    return $u
+  }
+
+  # Twitter / X post -> fxtwitter / vxtwitter public JSON API
+  if ($u -match '(?:twitter\.com|x\.com)/([^/]+)/status/(\d+)') {
+    $user = $Matches[1]
+    $id = $Matches[2]
+    foreach ($api in @(
+      "https://api.fxtwitter.com/$user/status/$id",
+      "https://api.vxtwitter.com/$user/status/$id"
+    )) {
+      try {
+        $json = Invoke-RestMethod -Uri $api -UseBasicParsing -Headers @{ 'User-Agent' = 'FrameBoxd/1.0' } -TimeoutSec 10
+        if ($json.tweet.media.photos -and $json.tweet.media.photos.Count -gt 0) {
+          return $json.tweet.media.photos[0].url
+        }
+        if ($json.media_extended -and $json.media_extended.Count -gt 0) {
+          foreach ($m in $json.media_extended) {
+            if ($m.type -eq 'image' -and $m.url) { return $m.url }
+            if ($m.thumbnail_url) { return $m.thumbnail_url }
+          }
+        }
+        if ($json.tweet.media.videos -and $json.tweet.media.videos.Count -gt 0) {
+          return $json.tweet.media.videos[0].thumbnail_url
+        }
+      } catch {}
+    }
+    return $null
+  }
+
+  # Pinterest / Instagram -> follow redirects & parse og:image / twitter:image
+  try {
+    $ua = if ($u -match 'instagram\.com') { 'facebookexternalhit/1.1' } else { 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36' }
+    $resp = Invoke-WebRequest -Uri $u -UseBasicParsing -MaximumRedirection 8 -Headers @{ 'User-Agent' = $ua } -TimeoutSec 10
+    $html = $resp.Content
+    $imgUrl = ''
+
+    if ($html -match '<meta[^>]+property="og:image"[^>]+content="([^"]+)"') {
+      $imgUrl = [System.Net.WebUtility]::HtmlDecode($Matches[1])
+    } elseif ($html -match '<meta[^>]+content="([^"]+)"[^>]+property="og:image"') {
+      $imgUrl = [System.Net.WebUtility]::HtmlDecode($Matches[1])
+    } elseif ($html -match '<meta[^>]+name="twitter:image"[^>]+content="([^"]+)"') {
+      $imgUrl = [System.Net.WebUtility]::HtmlDecode($Matches[1])
+    }
+
+    if ($imgUrl -and $imgUrl -match 'i\.pinimg\.com/\d+x/') {
+      $orig = $imgUrl -replace 'i\.pinimg\.com/\d+x/', 'i.pinimg.com/originals/'
+      try {
+        $head = Invoke-WebRequest -Uri $orig -Method Head -UseBasicParsing -TimeoutSec 5
+        if ($head.StatusCode -eq 200) { return $orig }
+      } catch {}
+    }
+    if ($imgUrl -and $imgUrl -match '^https?://') {
+      return $imgUrl
+    }
+  } catch {}
+  return $null
+}
+
 try {
   while ($Listener.IsListening) {
     $Ctx = $Listener.GetContext()
     $Req = $Ctx.Request
     $Res = $Ctx.Response
     $Path = $Req.Url.AbsolutePath
+
+    if ($Path -eq '/api/fetch-image') {
+      $targetUrl = $Req.QueryString['url']
+      $Res.Headers.Add('Access-Control-Allow-Origin', '*')
+      if (-not $targetUrl) {
+        $Res.ContentType = 'application/json; charset=utf-8'
+        $Res.StatusCode = 400
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"error":"Missing url parameter"}')
+        $Res.OutputStream.Write($bytes, 0, $bytes.Length)
+        $Res.Close()
+        continue
+      }
+
+      $resolved = Resolve-SocialImageUrl $targetUrl
+      if (-not $resolved) {
+        $Res.ContentType = 'application/json; charset=utf-8'
+        $Res.StatusCode = 422
+        $msg = if ($targetUrl -match 'instagram\.com') {
+          'Instagram blocked automated access for this post (private or login-walled). Try saving the image or pasting a direct image URL.'
+        } else {
+          'Could not extract an image from that link. Try a public post URL or a direct image link.'
+        }
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes((@{ error = $msg } | ConvertTo-Json -Compress))
+        $Res.OutputStream.Write($bytes, 0, $bytes.Length)
+        $Res.Close()
+        continue
+      }
+
+      try {
+        $wc = New-Object System.Net.WebClient
+        $wc.Headers.Add('User-Agent', 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 Chrome/120.0.0.0 Safari/537.36')
+        $imgBytes = $wc.DownloadData($resolved)
+        $ct = $wc.ResponseHeaders['Content-Type']
+        $wc.Dispose()
+        if (-not $ct -or -not ($ct -match '^image/')) { $ct = 'image/jpeg' }
+        $Res.ContentType = $ct
+        $Res.StatusCode = 200
+        $Res.OutputStream.Write($imgBytes, 0, $imgBytes.Length)
+      } catch {
+        $Res.ContentType = 'application/json; charset=utf-8'
+        $Res.StatusCode = 502
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"error":"Failed to download the resolved image."}')
+        $Res.OutputStream.Write($bytes, 0, $bytes.Length)
+      }
+      $Res.Close()
+      continue
+    }
 
     if ($Path -eq '/api/letterboxd') {
       $q = $Req.QueryString['q']
