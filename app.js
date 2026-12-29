@@ -14,6 +14,7 @@
 
   const {
     lookupMediaInfo,
+    searchSuggestions,
     buildLetterboxdUrl,
     buildLetterboxdSearchUrl
   } = window.PosterMetadata;
@@ -30,6 +31,7 @@
     year: '',
     director: '',
     directorLabel: 'DIRECTED BY',
+    credits: { 'DIRECTED BY': '', 'CREATED BY': '', 'STUDIO': '' },
     genres: [],
     description: '',
     letterboxdUrl: 'https://letterboxd.com/',
@@ -46,8 +48,12 @@
     zoom: 1,
     focusX: 0.5,
     focusY: 0.5,
-    grain: true,
-    showColorBar: true,
+    grain: false,
+    showColorBar: false,
+    vignette: false,
+    quoteMode: false,
+    showRating: false,
+    rating: 4.5,
     width: 1200,
     height: 1800
   };
@@ -198,6 +204,25 @@
     aspectSelect: $('aspectSelect'),
     grainToggle: $('grainToggle'),
     barToggle: $('barToggle'),
+    vignetteToggle: $('vignetteToggle'),
+    quoteModeToggle: $('quoteModeToggle'),
+    genresToggle: $('genresToggle'),
+    genreLineRow: $('genreLineRow'),
+    genreLineField: $('genreLineField'),
+    ratingToggle: $('ratingToggle'),
+    ratingRow: $('ratingRow'),
+    ratingSlider: $('ratingSlider'),
+    ratingStarsLabel: $('ratingStarsLabel'),
+    ratingVal: $('ratingVal'),
+    shuffleVibeBtn: $('shuffleVibeBtn'),
+    modalSuggestions: $('modalSuggestions'),
+    sidebarSuggestions: $('sidebarSuggestions'),
+    recentDraftsSection: $('recentDraftsSection'),
+    recentDraftsList: $('recentDraftsList'),
+    clearDraftsBtn: $('clearDraftsBtn'),
+    mediaPickerModal: $('mediaPickerModal'),
+    mediaPickerGrid: $('mediaPickerGrid'),
+    mediaPickerCancelBtn: $('mediaPickerCancelBtn'),
     downloadBtn: $('downloadBtn'),
     posterCanvas: $('posterCanvas'),
     sizeMeta: $('sizeMeta'),
@@ -288,12 +313,40 @@
     return '#14181c';
   }
 
+  function hexToRgbaCss(hex, alpha) {
+    const h = normalizeHex(hex).slice(1);
+    const r = parseInt(h.slice(0, 2), 16) || 20;
+    const g = parseInt(h.slice(2, 4), 16) || 24;
+    const b = parseInt(h.slice(4, 6), 16) || 28;
+    return `rgba(${r}, ${g}, ${b}, ${alpha})`;
+  }
+
+  function updateAmbientBackdrop(cols) {
+    const c1 = cols[0] || '#14181c';
+    const c2 = cols[1] || c1;
+    const c3 = cols[2] || c2;
+    document.documentElement.style.setProperty('--ambient-1', hexToRgbaCss(c3, 0.22));
+    document.documentElement.style.setProperty('--ambient-2', hexToRgbaCss(c2, 0.22));
+    document.documentElement.style.setProperty('--ambient-3', hexToRgbaCss(c1, 0.35));
+  }
+
+  let rafPending = false;
+  function scheduleRender() {
+    if (rafPending) return;
+    rafPending = true;
+    requestAnimationFrame(() => {
+      rafPending = false;
+      render();
+    });
+  }
+
   let renderToken = 0;
   async function render() {
     const token = ++renderToken;
     const font = getFontById(state.fontId);
     const cols = getActivePalette();
 
+    updateAmbientBackdrop(cols);
     els.fontMeta.textContent = `Font: ${font.family}`;
     els.sizeMeta.textContent = `${state.width} × ${state.height} px`;
     els.fontReason.textContent = state.fontReason;
@@ -318,7 +371,12 @@
       focusX: state.focusX,
       focusY: state.focusY,
       grain: state.grain,
-      showColorBar: state.showColorBar
+      showColorBar: state.showColorBar,
+      genres: state.genres,
+      showRating: state.showRating,
+      rating: state.rating,
+      vignette: state.vignette,
+      quoteMode: state.quoteMode
     });
   }
 
@@ -401,7 +459,7 @@
     reader.readAsDataURL(file);
   }
 
-  async function performLookup(rawQuery, openStudio = false) {
+  async function performLookup(rawQuery, openStudio = false, preferredYear = '') {
     const query = rawQuery.trim();
     if (!query) {
       showToast('Enter a movie, show, or anime name first.');
@@ -435,13 +493,18 @@
     const minAnimDelay = new Promise((resolve) => setTimeout(resolve, 650));
 
     try {
-      const [info] = await Promise.all([lookupMediaInfo(query, state.mediaType), minAnimDelay]);
+      const [info] = await Promise.all([lookupMediaInfo(query, state.mediaType, preferredYear), minAnimDelay]);
       if (info) {
         state.title = info.title || query;
         state.originalTitle = info.originalTitle || '';
         state.year = info.year || '';
         state.director = info.director || '';
         state.directorLabel = info.directorLabel || 'DIRECTED BY';
+        state.credits = info.credits || {
+          'DIRECTED BY': state.directorLabel === 'DIRECTED BY' ? state.director : '',
+          'CREATED BY': state.directorLabel === 'CREATED BY' ? state.director : '',
+          'STUDIO': state.directorLabel === 'STUDIO' ? state.director : ''
+        };
         state.genres = info.genres || [];
         state.description = info.description || '';
         state.letterboxdUrl = info.letterboxdUrl || buildLetterboxdUrl(state.title);
@@ -617,10 +680,19 @@
     });
     els.directorField.addEventListener('input', () => {
       state.director = els.directorField.value;
+      if (state.credits) state.credits[state.directorLabel] = state.director;
       render();
     });
     els.directorLabelSelect.addEventListener('change', () => {
       state.directorLabel = els.directorLabelSelect.value;
+      const mapped = (state.credits && state.credits[state.directorLabel]) || '';
+      if (mapped) {
+        state.director = mapped;
+        els.directorField.value = mapped;
+        showToast(`Switched to ${state.directorLabel.toLowerCase()}: ${mapped}`);
+      } else {
+        showToast(`No ${state.directorLabel.toLowerCase()} listed — type it manually if needed.`);
+      }
       render();
     });
     els.descField.addEventListener('input', () => {
@@ -765,6 +837,441 @@
   populateFontSelect();
   bindEvents();
   ensureGoogleFontsLoaded();
+
+  // ---- NEW WEB POLISH FEATURES ----
+  const DRAFTS_KEY = 'frameboxd_recent_drafts_v1';
+
+  function loadDrafts() {
+    try {
+      return JSON.parse(localStorage.getItem(DRAFTS_KEY) || '[]');
+    } catch {
+      return [];
+    }
+  }
+
+  function saveCurrentDraft() {
+    if (!state.image || !state.title) return;
+    try {
+      const thumbCanvas = document.createElement('canvas');
+      thumbCanvas.width = 160;
+      thumbCanvas.height = 240;
+      const tctx = thumbCanvas.getContext('2d');
+      tctx.drawImage(els.posterCanvas, 0, 0, 160, 240);
+      const thumbUrl = thumbCanvas.toDataURL('image/jpeg', 0.72);
+
+      const drafts = loadDrafts().filter((d) => d.title !== state.title);
+      drafts.unshift({
+        title: state.title,
+        originalTitle: state.originalTitle,
+        year: state.year,
+        director: state.director,
+        directorLabel: state.directorLabel,
+        description: state.description,
+        fontId: state.fontId,
+        layout: state.layout,
+        gradientStyle: state.gradientStyle,
+        gradientAngle: state.gradientAngle,
+        paletteSource: state.paletteSource,
+        customPalette: getActivePalette(),
+        genres: state.genres,
+        thumbUrl,
+        savedAt: Date.now()
+      });
+      localStorage.setItem(DRAFTS_KEY, JSON.stringify(drafts.slice(0, 6)));
+      renderDraftsStrip();
+    } catch {
+      // ignore storage quota errors
+    }
+  }
+
+  function renderDraftsStrip() {
+    if (!els.recentDraftsSection || !els.recentDraftsList) return;
+    const drafts = loadDrafts();
+    if (!drafts.length) {
+      els.recentDraftsSection.classList.add('hidden');
+      return;
+    }
+    els.recentDraftsSection.classList.remove('hidden');
+    els.recentDraftsList.innerHTML = '';
+    drafts.forEach((d) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'draft-card';
+      btn.innerHTML = `<img src="${d.thumbUrl}" alt="${d.title}" /><span>${d.title}</span>`;
+      btn.addEventListener('click', () => {
+        state.title = d.title || '';
+        state.originalTitle = d.originalTitle || '';
+        state.year = d.year || '';
+        state.director = d.director || '';
+        state.directorLabel = d.directorLabel || 'DIRECTED BY';
+        state.description = d.description || '';
+        state.fontId = d.fontId || 'cinzel';
+        state.layout = d.layout || 'framed';
+        state.gradientStyle = d.gradientStyle || 'linear';
+        state.gradientAngle = d.gradientAngle || 155;
+        state.genres = d.genres || [];
+        if (d.customPalette) {
+          state.customPalette = d.customPalette.slice(0, 3);
+          state.paletteSource = 'custom';
+        }
+        populateTextFields();
+        syncColorControls();
+        showToast(`Loaded draft "${d.title}" — upload/paste image to edit!`);
+      });
+      els.recentDraftsList.appendChild(btn);
+    });
+  }
+
+  if (els.clearDraftsBtn) {
+    els.clearDraftsBtn.addEventListener('click', () => {
+      localStorage.removeItem(DRAFTS_KEY);
+      renderDraftsStrip();
+      showToast('Recent drafts cleared.');
+    });
+  }
+  renderDraftsStrip();
+
+  // Save draft whenever user downloads a poster
+  if (els.downloadBtn) {
+    els.downloadBtn.addEventListener('click', () => setTimeout(saveCurrentDraft, 120));
+  }
+
+  // Extras toggles (Vignette/Glow, Quote Mode, Genres/Runtime, Letterboxd 5-Star Rating)
+  if (els.vignetteToggle) {
+    els.vignetteToggle.addEventListener('change', () => {
+      state.vignette = els.vignetteToggle.checked;
+      scheduleRender();
+    });
+  }
+  if (els.quoteModeToggle) {
+    els.quoteModeToggle.addEventListener('change', () => {
+      state.quoteMode = els.quoteModeToggle.checked;
+      scheduleRender();
+    });
+  }
+  if (els.genresToggle && els.genreLineRow && els.genreLineField) {
+    els.genresToggle.addEventListener('change', () => {
+      state.showGenres = els.genresToggle.checked;
+      els.genreLineRow.classList.toggle('hidden', !state.showGenres);
+      if (state.showGenres && !els.genreLineField.value && state.genres.length) {
+        els.genreLineField.value = state.genres.slice(0, 3).join(' • ').toUpperCase();
+        state.genreLine = els.genreLineField.value;
+      }
+      scheduleRender();
+    });
+    els.genreLineField.addEventListener('input', () => {
+      state.genreLine = els.genreLineField.value;
+      scheduleRender();
+    });
+  }
+  if (els.ratingToggle && els.ratingRow && els.ratingSlider) {
+    els.ratingToggle.addEventListener('change', () => {
+      state.showRating = els.ratingToggle.checked;
+      els.ratingRow.classList.toggle('hidden', !state.showRating);
+      scheduleRender();
+    });
+    els.ratingSlider.addEventListener('input', () => {
+      state.rating = parseFloat(els.ratingSlider.value);
+      if (els.ratingStarsLabel) els.ratingStarsLabel.textContent = `${state.rating} ★`;
+      if (els.ratingVal) els.ratingVal.textContent = `${state.rating}/5`;
+      scheduleRender();
+    });
+  }
+
+  // One-tap Shuffle Vibe (fresh layout + gradient style + angle + font)
+  if (els.shuffleVibeBtn) {
+    els.shuffleVibeBtn.addEventListener('click', () => {
+      const layouts = ['framed', 'fade', 'editorial', 'polaroid', 'noirstrip', 'criterion'];
+      const styles = ['linear', 'radial', 'mesh'];
+      state.layout = layouts[Math.floor(Math.random() * layouts.length)];
+      state.gradientStyle = styles[Math.floor(Math.random() * styles.length)];
+      state.gradientAngle = Math.floor(Math.random() * 360);
+      state.fontId = FONT_LIBRARY[Math.floor(Math.random() * FONT_LIBRARY.length)].id;
+      state.fontReason = 'Shuffled vibe';
+
+      els.fontSelect.value = state.fontId;
+      els.angleSlider.value = state.gradientAngle;
+      els.angleVal.textContent = `${state.gradientAngle}°`;
+      els.layoutTabs.querySelectorAll('button').forEach((b) =>
+        b.classList.toggle('active', b.dataset.layout === state.layout)
+      );
+      els.gradientStyleTabs.querySelectorAll('button').forEach((b) =>
+        b.classList.toggle('active', b.dataset.style === state.gradientStyle)
+      );
+      triggerHaptic(12);
+      syncColorControls();
+      render();
+      showToast('Shuffled poster vibe!');
+    });
+  }
+
+  // Direct drag-to-pan on #posterCanvas (mouse & touch)
+  let dragging = false;
+  let dragStartX = 0;
+  let dragStartY = 0;
+  let startFocusX = 0.5;
+  let startFocusY = 0.5;
+
+  els.posterCanvas.addEventListener('pointerdown', (e) => {
+    if (!state.image) return;
+    dragging = true;
+    dragStartX = e.clientX;
+    dragStartY = e.clientY;
+    startFocusX = state.focusX;
+    startFocusY = state.focusY;
+    els.posterCanvas.classList.add('dragging');
+    els.posterCanvas.setPointerCapture(e.pointerId);
+  });
+
+  els.posterCanvas.addEventListener('pointermove', (e) => {
+    if (!dragging) return;
+    const rect = els.posterCanvas.getBoundingClientRect();
+    const dx = (e.clientX - dragStartX) / Math.max(1, rect.width);
+    const dy = (e.clientY - dragStartY) / Math.max(1, rect.height);
+    const sensitivity = 1.6 / Math.max(1, state.zoom * 0.7);
+    state.focusX = Math.max(0, Math.min(1, startFocusX - dx * sensitivity));
+    state.focusY = Math.max(0, Math.min(1, startFocusY - dy * sensitivity));
+    if (els.focusXSlider) {
+      els.focusXSlider.value = Math.round(state.focusX * 100);
+      els.focusXVal.textContent = `${Math.round(state.focusX * 100)}%`;
+    }
+    if (els.focusYSlider) {
+      els.focusYSlider.value = Math.round(state.focusY * 100);
+      els.focusYVal.textContent = `${Math.round(state.focusY * 100)}%`;
+    }
+    scheduleRender();
+  });
+
+  const endDrag = () => {
+    dragging = false;
+    els.posterCanvas.classList.remove('dragging');
+  };
+  els.posterCanvas.addEventListener('pointerup', endDrag);
+  els.posterCanvas.addEventListener('pointercancel', endDrag);
+
+  // Real-time progressive Title Search Autocomplete (triggers after 3 letters, max 4 results)
+  function wireAutocomplete(inputEl, listEl, openStudioOnPick) {
+    if (!inputEl || !listEl || !searchSuggestions) return;
+    let debounceTimer = null;
+    let reqSeq = 0;
+    const esc = (s) => s.replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+    const renderList = (items, val) => {
+      listEl.innerHTML = '';
+      items.slice(0, 4).forEach((item) => {
+        const btn = document.createElement('button');
+        btn.type = 'button';
+        btn.className = 'autocomplete-item';
+        const idx = item.title.toLowerCase().indexOf(val.toLowerCase());
+        const highlighted =
+          idx >= 0
+            ? `${esc(item.title.slice(0, idx))}<mark class="ac-match">${esc(item.title.slice(idx, idx + val.length))}</mark>${esc(item.title.slice(idx + val.length))}`
+            : esc(item.title);
+        btn.innerHTML = `<span class="ac-title">${highlighted}</span><span class="autocomplete-meta">${item.year ? item.year + ' · ' : ''}${item.source}</span>`;
+        btn.addEventListener('click', () => {
+          inputEl.value = item.title;
+          listEl.classList.add('hidden');
+          performLookup(item.title, openStudioOnPick, item.year || '');
+        });
+        listEl.appendChild(btn);
+      });
+      listEl.classList.remove('hidden');
+    };
+
+    inputEl.addEventListener('input', () => {
+      clearTimeout(debounceTimer);
+      const val = inputEl.value.trim();
+      if (val.length < 3 || /^https?:\/\//i.test(val)) {
+        listEl.classList.add('hidden');
+        return;
+      }
+      const seq = ++reqSeq;
+      debounceTimer = setTimeout(async () => {
+        const finalItems = await searchSuggestions(val, state.mediaType, (partial) => {
+          if (seq === reqSeq && inputEl.value.trim() === val && partial.length) {
+            renderList(partial, val);
+          }
+        });
+        if (seq !== reqSeq || inputEl.value.trim() !== val) return;
+        if (!finalItems.length) {
+          listEl.classList.add('hidden');
+        } else {
+          renderList(finalItems, val);
+        }
+      }, 80);
+    });
+    document.addEventListener('click', (e) => {
+      if (!inputEl.contains(e.target) && !listEl.contains(e.target)) {
+        listEl.classList.add('hidden');
+      }
+    });
+  }
+  wireAutocomplete(els.modalTitleInput, els.modalSuggestions, true);
+  wireAutocomplete(els.lookupInput, els.sidebarSuggestions, false);
+
+  // Multi-photo & social link importer (Instagram, X/Twitter, Pinterest, direct image URLs)
+  const uploadLinkInput = $('uploadLinkInput');
+  const uploadLinkBtn = $('uploadLinkBtn');
+  const uploadLinkNote = $('uploadLinkNote');
+  const sidebarImageLinkInput = $('sidebarImageLinkInput');
+  const sidebarImageLinkBtn = $('sidebarImageLinkBtn');
+
+  function blobToDataUrl(blob) {
+    return new Promise((resolve, reject) => {
+      const reader = new FileReader();
+      reader.onload = () => resolve(reader.result);
+      reader.onerror = reject;
+      reader.readAsDataURL(blob);
+    });
+  }
+
+  async function loadResolvedImageUrl(imageUrl, isLocalProxy) {
+    const fetchUrl = isLocalProxy
+      ? `/api/fetch-image?url=${encodeURIComponent(imageUrl)}`
+      : imageUrl;
+    const res = await fetch(fetchUrl);
+    if (!res.ok) throw new Error('Could not download the selected image.');
+    const blob = await res.blob();
+    const dataUrl = await blobToDataUrl(blob);
+    loadImageFromDataUrl(dataUrl);
+  }
+
+  function openMediaPicker(urls, isLocalProxy) {
+    if (!els.mediaPickerModal || !els.mediaPickerGrid) return;
+    els.mediaPickerGrid.innerHTML = '';
+    urls.forEach((imgUrl) => {
+      const btn = document.createElement('button');
+      btn.type = 'button';
+      btn.className = 'media-picker-item';
+      const previewSrc = isLocalProxy ? `/api/fetch-image?url=${encodeURIComponent(imgUrl)}` : imgUrl;
+      btn.innerHTML = `<img src="${previewSrc}" alt="Post photo option" loading="lazy" />`;
+      btn.addEventListener('click', async () => {
+        els.mediaPickerModal.classList.add('hidden');
+        showToast('Loading selected photo…');
+        try {
+          await loadResolvedImageUrl(imgUrl, isLocalProxy);
+          showToast('Image loaded!');
+        } catch {
+          showToast('Could not load that photo.');
+        }
+      });
+      els.mediaPickerGrid.appendChild(btn);
+    });
+    els.mediaPickerModal.classList.remove('hidden');
+  }
+
+  async function importImageFromLink(rawUrl, btnEl, inputEl) {
+    const url = (rawUrl || '').trim();
+    if (!url || !/^https?:\/\//i.test(url)) {
+      const msg = 'Paste a valid link starting with https://';
+      if (uploadLinkNote) {
+        uploadLinkNote.textContent = msg;
+        uploadLinkNote.classList.add('error');
+      }
+      showToast(msg);
+      return;
+    }
+
+    const prevText = btnEl.textContent;
+    btnEl.disabled = true;
+    btnEl.innerHTML = '<span class="spinner"></span>';
+    if (uploadLinkNote) {
+      uploadLinkNote.classList.remove('error');
+      uploadLinkNote.textContent = 'Checking link for photos…';
+    }
+
+    try {
+      let urls = [];
+      let useLocalProxy = window.location.protocol !== 'file:';
+
+      if (useLocalProxy) {
+        const res = await fetch(`/api/resolve-media?url=${encodeURIComponent(url)}`);
+        if (res.ok) {
+          const data = await res.json();
+          if (data && Array.isArray(data.images) && data.images.length) {
+            urls = data.images;
+          }
+        }
+      }
+
+      if (!urls.length) {
+        const twMatch = url.match(/(?:twitter\.com|x\.com)\/([^/]+)\/status\/(\d+)/i);
+        if (twMatch) {
+          const apiRes = await fetch(`https://api.fxtwitter.com/${twMatch[1]}/status/${twMatch[2]}`);
+          if (apiRes.ok) {
+            const data = await apiRes.json();
+            const photos = (data?.tweet?.media?.photos || []).map((p) => p.url).filter(Boolean);
+            const videos = (data?.tweet?.media?.videos || []).map((v) => v.thumbnail_url).filter(Boolean);
+            urls = photos.length ? photos : videos;
+            useLocalProxy = false;
+          }
+        } else if (/\.(jpg|jpeg|png|webp|gif)(\?.*)?$/i.test(url)) {
+          urls = [url];
+          useLocalProxy = false;
+        }
+      }
+
+      if (!urls.length) {
+        throw new Error('Could not extract photos from that link. Try a public post URL or upload the saved image.');
+      }
+
+      if (urls.length > 1) {
+        openMediaPicker(urls, useLocalProxy);
+        if (uploadLinkNote) {
+          uploadLinkNote.textContent = `Found ${urls.length} photos — pick your favorite!`;
+          uploadLinkNote.classList.remove('error');
+        }
+      } else {
+        await loadResolvedImageUrl(urls[0], useLocalProxy);
+        if (uploadLinkNote) {
+          uploadLinkNote.textContent = 'Image imported! Enter the title below.';
+          uploadLinkNote.classList.remove('error');
+        }
+        showToast('Image loaded from link!');
+      }
+      if (inputEl) inputEl.value = '';
+    } catch (err) {
+      const msg = err?.message || 'Failed to load image from link.';
+      if (uploadLinkNote) {
+        uploadLinkNote.textContent = msg;
+        uploadLinkNote.classList.add('error');
+      }
+      showToast(msg);
+    } finally {
+      btnEl.disabled = false;
+      btnEl.textContent = prevText;
+    }
+  }
+
+  if (uploadLinkBtn && uploadLinkInput) {
+    uploadLinkBtn.addEventListener('click', () =>
+      importImageFromLink(uploadLinkInput.value, uploadLinkBtn, uploadLinkInput)
+    );
+    uploadLinkInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        importImageFromLink(uploadLinkInput.value, uploadLinkBtn, uploadLinkInput);
+      }
+    });
+  }
+  if (sidebarImageLinkBtn && sidebarImageLinkInput) {
+    sidebarImageLinkBtn.addEventListener('click', () =>
+      importImageFromLink(sidebarImageLinkInput.value, sidebarImageLinkBtn, sidebarImageLinkInput)
+    );
+    sidebarImageLinkInput.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        importImageFromLink(sidebarImageLinkInput.value, sidebarImageLinkBtn, sidebarImageLinkInput);
+      }
+    });
+  }
+
+  // Multi-photo picker cancel
+  if (els.mediaPickerCancelBtn && els.mediaPickerModal) {
+    els.mediaPickerCancelBtn.addEventListener('click', () => {
+      els.mediaPickerModal.classList.add('hidden');
+    });
+  }
 
   // Native Android APK Share Sheet OR Web Share API (Chrome Android / Mobile)
   const shareBtn = document.getElementById('shareBtn');
