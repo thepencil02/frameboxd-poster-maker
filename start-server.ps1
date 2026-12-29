@@ -73,19 +73,95 @@ function Fetch-Letterboxd([string]$Query) {
       if ($originalTitle -and $originalTitle.ToLower() -eq $title.ToLower()) { $originalTitle = '' }
     }
 
+    # Parse genres from Letterboxd #tab-genres
+    $genres = @()
+    if ($html -match '(?s)id="tab-genres"[^>]*>(.*?)</div>\s*</div>') {
+      $gBlock = $Matches[1]
+      $gMatches = [regex]::Matches($gBlock, '/films/genre/[^"]+"[^>]*>([^<]+)</a>')
+      foreach ($m in $gMatches) {
+        $gName = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value).Trim()
+        if ($gName -and ($genres -notcontains $gName)) { $genres += $gName }
+      }
+    }
+
+    # Parse studio(s) from Letterboxd /studio/ links
+    $studios = @()
+    $sMatches = [regex]::Matches($html, 'href="/studio/[^"]+"[^>]*>([^<]+)</a>')
+    foreach ($m in $sMatches) {
+      $sName = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value).Trim()
+      if ($sName -and ($studios -notcontains $sName)) { $studios += $sName }
+    }
+    $studio = if ($studios.Count -gt 0) { ($studios | Select-Object -First 2) -join ', ' } else { '' }
+
+    # Parse writer/creator from Letterboxd /writer/ links
+    $writers = @()
+    $wMatches = [regex]::Matches($html, 'href="/writer/[^"]+"[^>]*>([^<]+)</a>')
+    foreach ($m in $wMatches) {
+      $wName = [System.Net.WebUtility]::HtmlDecode($m.Groups[1].Value).Trim()
+      if ($wName -and ($writers -notcontains $wName)) { $writers += $wName }
+    }
+    $creator = if ($writers.Count -gt 0) { ($writers | Select-Object -First 2) -join ', ' } else { '' }
+
     if (-not $title) { return $null }
     return @{
       title = $title
       originalTitle = $originalTitle
       year = $year
       director = $director
+      creator = $creator
+      studio = $studio
       description = $desc
       letterboxdUrl = $url
-      genres = @()
+      genres = $genres
     }
   } catch {
     return $null
   }
+}
+
+function Resolve-SocialImageUrls([string]$Url) {
+  $u = $Url.Trim()
+  $list = @()
+  if (-not ($u -match '^https?://')) { return $list }
+
+  if ($u -match '\.(jpg|jpeg|png|webp|gif)(\?.*)?$' -or $u -match 'pbs\.twimg\.com/media/' -or $u -match 'i\.pinimg\.com/') {
+    return @($u)
+  }
+
+  if ($u -match '(?:twitter\.com|x\.com)/([^/]+)/status/(\d+)') {
+    $user = $Matches[1]
+    $id = $Matches[2]
+    foreach ($api in @(
+      "https://api.fxtwitter.com/$user/status/$id",
+      "https://api.vxtwitter.com/$user/status/$id"
+    )) {
+      try {
+        $json = Invoke-RestMethod -Uri $api -UseBasicParsing -Headers @{ 'User-Agent' = 'FrameBoxd/1.0' } -TimeoutSec 10
+        if ($json.tweet.media.photos) {
+          foreach ($p in $json.tweet.media.photos) {
+            if ($p.url) { $list += $p.url }
+          }
+        }
+        if ($list.Count -eq 0 -and $json.media_extended) {
+          foreach ($m in $json.media_extended) {
+            if ($m.type -eq 'image' -and $m.url) { $list += $m.url }
+            elseif ($m.thumbnail_url) { $list += $m.thumbnail_url }
+          }
+        }
+        if ($list.Count -eq 0 -and $json.tweet.media.videos) {
+          foreach ($v in $json.tweet.media.videos) {
+            if ($v.thumbnail_url) { $list += $v.thumbnail_url }
+          }
+        }
+        if ($list.Count -gt 0) { return $list }
+      } catch {}
+    }
+    return $list
+  }
+
+  $single = Resolve-SocialImageUrl $u
+  if ($single) { return @($single) }
+  return $list
 }
 
 function Resolve-SocialImageUrl([string]$Url) {
@@ -159,6 +235,37 @@ try {
     $Req = $Ctx.Request
     $Res = $Ctx.Response
     $Path = $Req.Url.AbsolutePath
+
+    if ($Path -eq '/api/resolve-media') {
+      $targetUrl = $Req.QueryString['url']
+      $Res.Headers.Add('Access-Control-Allow-Origin', '*')
+      $Res.ContentType = 'application/json; charset=utf-8'
+      if (-not $targetUrl) {
+        $Res.StatusCode = 400
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes('{"error":"Missing url parameter"}')
+        $Res.OutputStream.Write($bytes, 0, $bytes.Length)
+        $Res.Close()
+        continue
+      }
+      $urls = @(Resolve-SocialImageUrls $targetUrl)
+      if ($urls.Count -gt 0) {
+        $json = @{ images = $urls } | ConvertTo-Json -Compress
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes($json)
+        $Res.StatusCode = 200
+        $Res.OutputStream.Write($bytes, 0, $bytes.Length)
+      } else {
+        $msg = if ($targetUrl -match 'instagram\.com') {
+          'Instagram blocked automated access for this post (private or login-walled).'
+        } else {
+          'Could not extract images from that link.'
+        }
+        $bytes = [System.Text.Encoding]::UTF8.GetBytes((@{ error = $msg } | ConvertTo-Json -Compress))
+        $Res.StatusCode = 422
+        $Res.OutputStream.Write($bytes, 0, $bytes.Length)
+      }
+      $Res.Close()
+      continue
+    }
 
     if ($Path -eq '/api/fetch-image') {
       $targetUrl = $Req.QueryString['url']
